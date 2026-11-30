@@ -144,14 +144,18 @@ export function prefillUrl(cfg, winners, losers, nameOf) {
 }
 
 /**
- * Singles wins against `opp` that `me` would need to get above `target` (a rating, or the id of a
- * player whose rating moves too when it is the opponent). null if more than `max` would be needed.
+ * Singles wins in a row against `opp` that `me` would need to move up at least one Platz (from the
+ * full standings after each win, so every way counts: passing the player just above, the opponent
+ * dropping below me, a provisional player becoming ranked). null if `me` is not ranked, already
+ * Platz 1, or more than `max` wins would be needed.
  */
-export function winsNeeded(model, me, opp, targetId, max = 30) {
-  let ratings = new Map();
+export function winsNeeded(model, vis, minGames, me, opp, max = 30) {
+  const rank0 = standings(model, vis, minGames).get(me);
+  if (!(rank0 > 1)) return null;
+  let state = null;
   for (let n = 1; n <= max; n++) {
-    ratings = applyGames(model, [{ winners: [me], losers: [opp] }], { ratings }).ratings;
-    if (ratingOf(model, me, ratings) > ratingOf(model, targetId, ratings)) return n;
+    state = applyGames(model, [{ winners: [me], losers: [opp] }], state);
+    if (standings(model, vis, minGames, state).get(me) < rank0) return n;
   }
   return null;
 }

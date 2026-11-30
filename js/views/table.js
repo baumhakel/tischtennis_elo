@@ -200,22 +200,22 @@ function pointsTable(ctx, name) {
   if (k === undefined) return null;
   const ranks = standings(model, vis, filters.minGames);
   const myRank = ranks.get(me.id);
-  const above = myRank > 1 ? [...ranks.entries()].filter(([, r]) => r < myRank).sort((a, b) => b[1] - a[1])[0] : null;
+  const up = myRank > 1 ? myRank - 1 : null;   // „Für Platz …“: one Platz better than now
   const res = shrunkResiduals(model);
   const rows = vis.listed.filter(j => j !== k).map(j => {
     const id = model.elo.ids[j];
     const o = outcome(model, vis, filters.minGames, [me.id], [id]);
     const lohnend = res.at(k, j);
     return { id, j, p: o.eW, win: o.delta, lose: outcome(model, vis, filters.minGames, [id], [me.id]).delta,
-      need: above ? winsNeeded(model, me.id, id, above[0]) : null, lohnend };
+      need: up ? winsNeeded(model, vis, filters.minGames, me.id, id) : null, lohnend };
   }).sort((a, b) => (b.lohnend ?? -9) - (a.lohnend ?? -9) || b.p - a.p);
   const per10 = v => (v == null ? '–' : fmt.signed(10 * v, 1));
   const showLohnend = res.tau2 > 0;   // only useful things: without a detectable pattern the column would be all zeros
-  const head = ['Gegner', 'Chance', 'Sieg / Niederlage', above ? `Für Platz ${above[1]}` : null, showLohnend ? 'lohnend' : null];
+  const head = ['Gegner', 'Chance', 'Sieg / Niederlage', up ? `Für Platz ${up}` : null, showLohnend ? 'lohnend' : null];
   const cols = head.map((x, i) => (x == null ? null : i)).filter(i => i != null);
   return h('section', { class: 'points' },
     viewHead('Wo hole ich meine Punkte?', null, { key: 'tisch-punkte', info: [
-      'Pro Gegner: deine Siegchance im Einzel und die Elo-Punkte bei Sieg und bei Niederlage' + (above ? `. „Für Platz ${above[1]}“: so viele Siege in Folge gegen diesen Gegner bräuchtest du, um vorbeizuziehen.` : '.'),
+      'Pro Gegner: deine Siegchance im Einzel und die Elo-Punkte bei Sieg und bei Niederlage' + (up ? `. „Für Platz ${up}“: so viele Siege in Folge gegen diesen Gegner bräuchtest du, um einen Platz aufzusteigen. Mitgerechnet ist, dass der Gegner dabei Punkte verliert und selbst hinter dich fallen kann.` : '.'),
       'Laut Elo ist der erwartete Gewinn jedes Spiels genau null. Gegen Stärkere gibt es mehr Punkte, aber seltener. Die Wahl des Gegners ändert also nur das Risiko, außer Elo liegt bei einem Gegner daneben.',
       showLohnend
         ? '„lohnend“: wie viel öfter du gegen diesen Gegner gewinnst, als Elo erwartet, pro 10 Begegnungen. Zur Null hin geschrumpft (empirischer Bayes), damit wenige Spiele nicht täuschen.'
@@ -224,7 +224,7 @@ function pointsTable(ctx, name) {
       rows.map(r => {
         const cells = [nameOfK(ctx, r.j), fmt.pct(r.p),
           h('span', {}, h('span', { class: 'up' }, fmt.signed(r.win, 1)), ' / ', h('span', { class: 'down' }, fmt.signed(-r.lose, 1))),
-          above ? (r.need == null ? '–' : String(r.need)) : null,
+          up ? (r.need == null ? '–' : String(r.need)) : null,
           showLohnend ? h('span', { class: r.lohnend > 0.005 ? 'up' : r.lohnend < -0.005 ? 'down' : null }, per10(r.lohnend)) : null];
         return cols.map(i => cells[i]);
       }),

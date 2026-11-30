@@ -104,7 +104,7 @@ test('prefillUrl: only with URL and question IDs from config', () => {
 test('winsNeeded and shrunk residuals', () => {
   const order = [...vis.shown].sort((a, b) => elo.final[b] - elo.final[a]).map(k => ids[k]);
   const me = order[3], up = order[2];
-  const n = winsNeeded(model, me, order.at(-1), up);
+  const n = winsNeeded(model, vis, 0, me, order.at(-1));
   assert.ok(n >= 1);
   const after = applyGames(model, Array.from({ length: n }, () => ({ winners: [me], losers: [order.at(-1)] })));
   assert.ok(ratingOf(model, me, after.ratings) > R(up));
@@ -112,6 +112,7 @@ test('winsNeeded and shrunk residuals', () => {
     const less = applyGames(model, Array.from({ length: n - 1 }, () => ({ winners: [me], losers: [order.at(-1)] })));
     assert.ok(ratingOf(model, me, less.ratings) <= R(up));
   }
+  assert.equal(winsNeeded(model, vis, 0, order[0], order[1]), null, 'Platz 1 has nowhere to go');
   const s = shrunkResiduals(model);
   assert.ok(s.tau2 >= 0);
   const M = model.stats.get('matrices'), N = ids.length;
@@ -131,4 +132,22 @@ test('suggestions: count, balanced pairs first when nobody played recently', () 
   for (let i = 1; i < sug.length; i++) assert.ok(sug[i - 1].p * (1 - sug[i - 1].p) * (1 + 1 / (1 + sug[i - 1].recent)) >= sug[i].p * (1 - sug[i].p) * (1 + 1 / (1 + sug[i].recent)) - 1e-12);
   const far = suggestions(model, vis, now + 10000, 28, 3);
   for (let i = 1; i < far.length; i++) assert.ok(Math.abs(far[i - 1].p - 0.5) <= Math.abs(far[i].p - 0.5) + 1e-12);
+});
+
+test('winsNeeded counts the opponent dropping below me', () => {
+  // T just above me, O above T: beating O, O falls below me (gap 25 = 2 × 12.5) before I pass T (gap 20).
+  const ids = ['o', 't', 'me'], final = [1005, 1000, 980];
+  const fake = {
+    dataset: { config: { start_rating: 1000, k_single: 32, k_double: 32 } },
+    elo: { ids, final, index: new Map(ids.map((id, k) => [id, k])), played: [20, 20, 20] },
+  };
+  const v = { listed: [0, 1, 2] };
+  const n = winsNeeded(fake, v, 0, 'me', 'o');
+  const after = applyGames(fake, [{ winners: ['me'], losers: ['o'] }]);
+  assert.ok(ratingOf(fake, 'me', after.ratings) < 1000, 'one win does not pass T');
+  assert.ok(ratingOf(fake, 'o', after.ratings) < ratingOf(fake, 'me', after.ratings), 'but O drops below me');
+  assert.equal(n, 1);
+  assert.equal(standings(fake, v, 0, after).get('me'), 2);
+  // a provisional player (too few games) is not counted, and becomes ranked only by playing
+  assert.equal(winsNeeded(fake, v, 25, 'me', 'o'), null, 'me not ranked');
 });

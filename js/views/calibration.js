@@ -3,9 +3,10 @@ import { h, render } from '../ui/dom.js';
 import * as fmt from '../ui/format.js';
 import { seriesColor, css } from '../ui/colors.js';
 import { lineChart } from '../ui/charts/line.js';
-import { viewHead, tile, plainTable, linkTo } from './common.js';
+import { viewHead, tile, plainTable, linkTo, segmented, MODE_WORD } from './common.js';
 import { binRange } from './insights.js';
 
+const KINDS = { all: 'Alle Spiele', singles: 'Einzel', doubles: 'Doppel' };
 
 export default {
   id: 'calibration',
@@ -15,12 +16,17 @@ export default {
     render(el, head, tiles, chartEl, note, table);
     let chart = null;
     function update(c) {
-      const kind = 'all';   // the split by type is the Wertung switch (Einzel/Doppel have their own ratings and calibration)
+      // In Einzel/Doppel the Wertung is the split (own ratings, own calibration). In „Alle“ the pooled
+      // ratings can be checked on singles or doubles alone (`art`, same values as the Siegchance page).
+      const kind = c.mode === 'alle' && KINDS[c.params.art] ? c.params.art : 'all';
       const cal = c.model.stats.get('calibration')[kind];
-      render(head, viewHead('Kalibrierung', 'Stimmen die Siegchancen laut Elo?', { info: ['Jedes Spiel wird nach der vorhergesagten Siegchance einsortiert, aus Sicht beider Seiten (deshalb ist das Bild symmetrisch). Liegen die Punkte auf der Diagonale, passen Vorhersage und Wirklichkeit zusammen.', 'Log-Loss: Mittelwert von −ln(vorhergesagte Chance des tatsächlichen Ergebnisses). Brier-Score: Mittelwert von (Chance − Ergebnis)². Bei beiden ist kleiner besser, ein Münzwurf erreicht 0,693 bzw. 0,250.'] }),
-        null);
+      render(head, viewHead('Kalibrierung', 'Stimmen die Siegchancen laut Elo?', { info: ['Jedes Spiel wird nach der vorhergesagten Siegchance einsortiert, aus Sicht beider Seiten (deshalb ist das Bild symmetrisch). Liegen die Punkte auf der Diagonale, passen Vorhersage und Wirklichkeit zusammen.', ...(c.mode === 'alle' ? ['„Geprüft an“: die Elo-Werte aus allen Spielen, geprüft nur an den Einzeln oder nur an den Doppeln. Die Wertung oben unter „Einzel“ oder „Doppel“ rechnet dagegen eigene Elo-Werte.'] : []), 'Log-Loss: Mittelwert von −ln(vorhergesagte Chance des tatsächlichen Ergebnisses). Brier-Score: Mittelwert von (Chance − Ergebnis)². Bei beiden ist kleiner besser, ein Münzwurf erreicht 0,693 bzw. 0,250.'] }),
+        c.mode === 'alle' ? h('div', { class: 'toolbar' }, h('span', { class: 'field' }, h('span', { class: 'muted small' }, 'Geprüft an'),
+          segmented(c, { label: 'Geprüft an', param: 'art', value: kind, options: Object.entries(KINDS) }))) : null);
       render(tiles,
-        tile({ label: 'Spiele', value: fmt.int(cal.games), sub: { alle: 'Einzel und Doppel', einzel: 'Einzel', doppel: 'Doppel' }[c.mode] }),
+        tile({ label: 'Spiele', value: fmt.int(cal.games), sub: c.mode === 'alle'
+          ? { all: 'Einzel und Doppel', singles: 'nur Einzel, Elo-Werte aus allen Spielen', doubles: 'nur Doppel, Elo-Werte aus allen Spielen' }[kind]
+          : MODE_WORD[c.mode] }),
         tile({ label: 'Log-Loss', value: Number.isFinite(cal.logLoss) ? cal.logLoss.toFixed(3).replace('.', ',') : '–', sub: 'kleiner ist besser (Münzwurf: 0,693)' }),
         tile({ label: 'Brier-Score', value: Number.isFinite(cal.brier) ? cal.brier.toFixed(3).replace('.', ',') : '–', sub: 'kleiner ist besser (Münzwurf: 0,250)' }),
         tile({ label: 'Favorit gewinnt', value: favourite(c, kind), sub: 'Anteil der Spiele (die Ausnahmen: Überraschungen)', link: linkTo(c, 'upsets') }));
@@ -48,7 +54,7 @@ export default {
         h('p', { class: 'lead' }, 'Tippe auf einen Bereich: Wer schlägt dort die Erwartung?'),
         plainTable(['Siegchance', 'Vorhergesagt', 'Tatsächlich', 'Seiten'],
           idx.map(b => [rangeOf(b), fmt.pct(cal.predicted[b]), fmt.pct(cal.observed[b]), fmt.int(cal.n[b])]), [1, 2, 3],
-          idx.map(b => linkTo(c, 'siegchance', { chance: binRange(b, bins).param }))));
+          idx.map(b => linkTo(c, 'siegchance', { chance: binRange(b, bins).param, art: kind === 'all' ? null : kind }))));
     }
     update(ctx);
     return { update, unmount() { chart?.destroy(); } };

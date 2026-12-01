@@ -87,7 +87,10 @@ export function demoRaw(timeZone, size = 'klein') {
     const r = lastSpiele.at(-back);
     if (r) foto('spiel', ref(r[0]), i % 2 ? 900 : 1200, i % 2 ? 1200 : 900, caption, r[0] + 0.002);
   });
-  const raw = { config, legacy, spiele, players, aliases, corrections, management_log, fotos };
+  // Phase 18d: one game changed in the app (winner and loser exchanged by a player of the game, as Fotos.gs writes it)
+  const edited = spiele.at(-20);
+  const app_corrections = [APP_CORRECTIONS_HEADER, [edited[0] + 0.01, ref(edited[0]), 'swap', '', '', DEMO_EMAIL]];
+  const raw = { config, legacy, spiele, players, aliases, corrections, management_log, fotos, app_corrections };
   demoTournaments(raw, { now, rnd, skill: name => skill[NAMES.indexOf(name)] ?? 150, names: NAMES, live: size === 'turnier', foto });
   return raw;
 }
@@ -97,6 +100,8 @@ export function demoRaw(timeZone, size = 'klein') {
 // (singles, groups, a third played) and „adventdoppel“ today (doubles teams, Swiss system, a few rounds played) at
 // the same time, and „weihnachten“ in a few weeks, announced, with a pot draw (to try the draw and „Turnier
 // starten“). Results are played out with the real core (load), so the match numbers are the ones the app shows.
+export const APP_CORRECTIONS_HEADER = ['timestamp', 'game_ref', 'action', 'wrong_player', 'right_player', 'by'];
+
 export const TOURNAMENT_HEADER = ['id', 'name', 'datum', 'status', 'art', 'gruppen', 'gruppengroessen', 'weiter_pro_gruppe', 'saetze', 'punkte_pro_satz',
   'spiel_um_platz_3', 'tische', 'setzstichtag', 'los', 'siegerfoto', 'modus', 'auslosung', 'setzwertung', 'swiss_siege', 'swiss_niederlagen',
   'swiss_runde1', 'ko_teilnehmer', 'gestartet'];
@@ -206,6 +211,8 @@ export function demoForms(timeZone) {
     },
     removePhoto(id) { ops.push({ form: 'photo-delete', answers: { id }, t: nowSerial(timeZone) }); },
     setWinnerPhoto(id, tournament) { ops.push({ form: 'photo-winner', answers: { id, tournament }, t: nowSerial(timeZone) }); },
+    /** Phase 18d: a game edit, as Fotos.gs writes it into app_corrections. */
+    addEdit(ref, changes) { ops.push({ form: 'edit', answers: { ref, changes }, t: nowSerial(timeZone) }); },
     photoFile: (id, size) => files.get(id)?.[size === 'full' ? 'image' : 'thumb'] || null,
     apply(raw) {
       for (const op of ops) {
@@ -224,6 +231,9 @@ export function demoForms(timeZone) {
         } else if (op.form === 'photo-winner') {
           const row = raw.turniere?.find(r => r[0] === op.answers.tournament);
           if (row) row[14] = op.answers.id;
+        } else if (op.form === 'edit') {
+          raw.app_corrections ||= [APP_CORRECTIONS_HEADER];
+          for (const c of op.answers.changes) raw.app_corrections.push([op.t, op.answers.ref, c.action, c.wrong || '', c.right || '', DEMO_EMAIL]);
         } else if (op.form === 'photo-delete') {
           const row = raw.fotos.find(r => r[0] === op.answers.id);
           if (row) { row[10] = op.t; row[11] = DEMO_EMAIL; }

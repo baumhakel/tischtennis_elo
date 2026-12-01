@@ -3,7 +3,8 @@
 //
 //   photoClient({ url: () => string, token: () => string|null, fetchImpl? })
 //     → { upload({ kind, ref, image: Blob, thumb: Blob, width, height, caption }) → id,
-//         get(ids, 'thumb'|'full') → Map id → Blob, remove(id), setWinner(id, tournament) }
+//         get(ids, 'thumb'|'full') → Map id → Blob, remove(id), setWinner(id, tournament),
+//         edit(ref, changes) }   Phase 18d: a game edit, written to the tab app_corrections after the script's checks
 //   Errors: PhotoError with kind 'offline' | 'auth' | 'forbidden' | 'limit' | 'too_large' | 'not_found' | 'setup' | 'error'
 //   and a German message.
 
@@ -12,7 +13,7 @@ export class PhotoError extends Error {
 }
 
 const MESSAGES = {
-  offline: 'Keine Verbindung, nichts hochgeladen.',
+  offline: 'Keine Verbindung, nichts gesendet.',
   auth: 'Anmeldung abgelaufen. Bitte neu anmelden.',
   forbidden: 'Dieses Google-Konto darf das nicht.',
   error: 'Die Fotos sind gerade nicht erreichbar. Bitte später noch einmal versuchen.',
@@ -72,5 +73,7 @@ export function photoClient({ url, token, fetchImpl = (...a) => fetch(...a), tim
     async remove(id) { await call({ action: 'delete', id }); },
     /** Phase 18: management marks a tournament photo as the winner photo (Fotos.gs writes turniere.siegerfoto). */
     async setWinner(id, tournament) { await call({ action: 'winner', id, tournament }); },
+    /** Phase 18d: changes = [{ action: 'void'|'swap'|'replace', wrong, right }] for the game with this Zeitstempel. */
+    async edit(ref, changes) { await call({ action: 'korrektur', ref, changes }); },
   };
 }

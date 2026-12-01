@@ -69,7 +69,7 @@ export function load(raw) {
   for (const r of tour.results) r.tournamentResult = true;
 
   // 4. corrections
-  applyCorrections(raw.corrections, rows, report, counts, idByName, tour.results);
+  applyCorrections(raw.corrections, raw.app_corrections, rows, report, counts, idByName, tour.results);
 
   // 5. map names → IDs, validate
   const unknown = new Map();   // norm(name) → { name, count, refs[] }
@@ -370,30 +370,25 @@ function parseGameRows(source, grid, report, counts) {
 
 // ───────── 4. corrections ─────────
 
-function applyCorrections(grid, rows, report, counts, idByName, tournamentResults = []) {
-  if (!grid || !grid.length) return;
-  const tab = TABS.corrections;
-  const t = readTable(grid, COLUMNS.corrections, OPTIONAL_COLUMNS.corrections || []);
-  if (t.missing.length) {
-    report('error', 'missing_column',
-      `Tab ${tab}: Spalte(n) ${t.missing.join(', ')} fehlen – Korrekturen werden nicht angewendet.`, { tab });
-    return;
-  }
+function applyCorrections(grid, appGrid, rows, report, counts, idByName, tournamentResults = []) {
+  // the hand-made tab first, then the edits made in the app (Phase 18d), each in row order
+  const entries = [...correctionEntries(grid, report), ...appCorrectionEntries(appGrid, report)];
+  if (!entries.length) return;
   const byRef = new Map();
   for (const r of [...rows, ...tournamentResults]) {
     if (!byRef.has(r.ref)) byRef.set(r.ref, []);
     byRef.get(r.ref).push(r);
   }
   const moves = new Map();   // ref → { row, value, hits }: the last move row per game counts
-  for (const { cells, row } of t.rows) {
-    const rawRef = cell(cells, t.col.game_ref);
-    const time = parseTime(rawRef);
-    const action = norm(cell(cells, t.col.action));
-    if (time == null || !['void', 'swap', 'move', 'replace'].includes(action)) {
+  for (const e of entries) {
+    const { tab, row, action } = e;
+    const time = parseTime(e.rawRef);
+    const allowed = e.app ? ['void', 'swap', 'replace'] : ['void', 'swap', 'move', 'replace'];
+    if (time == null || !allowed.includes(action)) {
       report('warning', 'bad_correction',
         `Tab ${tab}, Zeile ${row}: ` + (time == null
-          ? `game_ref „${clean(rawRef)}“ nicht lesbar (Format yyyy-mm-dd hh:mm:ss).`
-          : `Aktion „${clean(cell(cells, t.col.action))}“ unbekannt (erlaubt: void, swap, move, replace).`),
+          ? `game_ref „${clean(e.rawRef)}“ nicht lesbar (Format yyyy-mm-dd hh:mm:ss).`
+          : `Aktion „${e.actionText}“ unbekannt (erlaubt: ${allowed.join(', ')}).`),
         { tab, row });
       continue;
     }
@@ -420,6 +415,8 @@ function applyCorrections(grid, rows, report, counts, idByName, tournamentResult
       if (tourHits.length === hits.length) continue;
       hits.splice(0, hits.length, ...hits.filter(r => !r.tournamentResult));
     }
+    // Phase 18d: who changed the game in the app, and when (shown on the game page)
+    if (e.app) for (const r of hits) if (!r.voided) (r.edits ||= []).push({ by: e.by, at: e.at, action, wrong: e.wrong, right: e.right });
     if (action === 'move') {
       const prev = moves.get(ref);
       if (prev) {
@@ -427,11 +424,11 @@ function applyCorrections(grid, rows, report, counts, idByName, tournamentResult
           `Tab „${tab}“, Zeile ${row}: Für das Spiel ${ref} gibt es schon eine move-Zeile (Zeile ${prev.row}). Es gilt die spätere Zeile ${row}.`,
           { tab, row, ref });
       }
-      moves.set(ref, { row, value: cell(cells, t.col.played_at), hits });
+      moves.set(ref, { row, tab, value: e.playedAt, hasCol: e.hasPlayedAt, hits });
       continue;
     }
     if (action === 'replace') {
-      replacePlayer(hits, row, ref, clean(cell(cells, t.col.wrong_player)), clean(cell(cells, t.col.right_player)));
+      replacePlayer(hits, e, ref);
       continue;
     }
     for (const r of hits) {
@@ -443,10 +440,11 @@ function applyCorrections(grid, rows, report, counts, idByName, tournamentResult
 
   // replace: one player swapped for another, wherever they stand (winner or loser). Several rows per game
   // apply in row order. Players are compared through `aliases`, so any of a player's names works.
-  function replacePlayer(hits, row, ref, wrong, right) {
+  function replacePlayer(hits, e, ref) {
+    const { tab, row, wrong, right } = e;
     const fail = text => report('warning', 'bad_replace',
       `Tab „${tab}“, Zeile ${row}: ${text}. Das Spiel ${ref} bleibt unverändert.`, { tab, row, ref });
-    if (t.col.wrong_player < 0 || t.col.right_player < 0) return fail('Die Spalten „wrong_player“ und „right_player“ fehlen');
+    if (!e.hasReplace) return fail('Die Spalten „wrong_player“ und „right_player“ fehlen');
     if (!wrong || !right) return fail(`„${wrong ? 'right_player' : 'wrong_player'}“ ist leer`);
     const id = name => idByName.get(norm(name));
     const rightId = id(right);
@@ -471,7 +469,7 @@ function applyCorrections(grid, rows, report, counts, idByName, tournamentResult
     const v = m.value, shown = typeof v === 'number' ? formatRef(roundSerial(v)) : clean(v);
     const at = parseTime(v);
     const ts = at == null ? null : roundSerial(at);
-    const problem = t.col.played_at < 0 ? 'Die Spalte „played_at“ fehlt'
+    const problem = !m.hasCol ? 'Die Spalte „played_at“ fehlt'
       : shown === '' ? '„played_at“ ist leer'
       : ts == null ? `„played_at“ („${shown}“) ist nicht lesbar (Format dd.mm.yyyy hh:mm oder yyyy-mm-dd hh:mm)`
       : !hasTimeOfDay(v) ? `„played_at“ („${shown}“) hat keine Uhrzeit`
@@ -479,12 +477,51 @@ function applyCorrections(grid, rows, report, counts, idByName, tournamentResult
       : null;
     if (problem) {
       report('warning', 'bad_move',
-        `Tab „${tab}“, Zeile ${m.row}: ${problem}. Das Spiel ${ref} bleibt beim Zeitpunkt des Eintrags.`,
-        { tab, row: m.row, ref });
+        `Tab „${m.tab}“, Zeile ${m.row}: ${problem}. Das Spiel ${ref} bleibt beim Zeitpunkt des Eintrags.`,
+        { tab: m.tab, row: m.row, ref });
       continue;
     }
     for (const r of live) { r.entered = r.t; r.t = ts; r.moved = true; counts.moved++; }
   }
+}
+
+/** Rows of `corrections` → entries. A missing required column: an error, no entries. */
+function correctionEntries(grid, report) {
+  if (!grid || !grid.length) return [];
+  const tab = TABS.corrections;
+  const t = readTable(grid, COLUMNS.corrections, OPTIONAL_COLUMNS.corrections || []);
+  if (t.missing.length) {
+    report('error', 'missing_column',
+      `Tab ${tab}: Spalte(n) ${t.missing.join(', ')} fehlen – Korrekturen werden nicht angewendet.`, { tab });
+    return [];
+  }
+  return t.rows.map(({ cells, row }) => ({
+    tab, row, app: false, rawRef: cell(cells, t.col.game_ref),
+    action: norm(cell(cells, t.col.action)), actionText: clean(cell(cells, t.col.action)),
+    playedAt: cell(cells, t.col.played_at), hasPlayedAt: t.col.played_at >= 0,
+    wrong: clean(cell(cells, t.col.wrong_player)), right: clean(cell(cells, t.col.right_player)),
+    hasReplace: t.col.wrong_player >= 0 && t.col.right_player >= 0,
+  }));
+}
+
+/** Rows of `app_corrections` (Phase 18d, written by Fotos.gs after its checks) → entries, with who and when. */
+function appCorrectionEntries(grid, report) {
+  if (!grid || !grid.length) return [];
+  const tab = TABS.app_corrections;
+  const t = readTable(grid, COLUMNS.app_corrections, OPTIONAL_COLUMNS.app_corrections || []);
+  if (t.missing.length) {
+    report('error', 'missing_column',
+      `Tab ${tab}: Spalte(n) ${t.missing.join(', ')} fehlen – Änderungen aus der App werden nicht angewendet.`, { tab });
+    return [];
+  }
+  return t.rows.map(({ cells, row }) => ({
+    tab, row, app: true, rawRef: cell(cells, t.col.game_ref),
+    action: norm(cell(cells, t.col.action)), actionText: clean(cell(cells, t.col.action)),
+    playedAt: '', hasPlayedAt: false,
+    wrong: clean(cell(cells, t.col.wrong_player)), right: clean(cell(cells, t.col.right_player)),
+    hasReplace: t.col.wrong_player >= 0 && t.col.right_player >= 0,
+    by: norm(cell(cells, t.col.by)), at: parseTime(cell(cells, t.col.timestamp)),
+  }));
 }
 
 // ───────── 5. names → IDs, validation ─────────
@@ -526,6 +563,7 @@ function toGame(r, idByName, unknown, report) {
   if (r.sourceRow != null) game.sourceRow = r.sourceRow;
   if (r.corrected) game.corrected = true;
   if (r.moved) { game.moved = true; game.enteredT = r.entered; }
+  if (r.edits) game.edits = r.edits;
   if (r.replaced) {
     game.replaced = r.replaced.map(x => ({ from: idByName.get(norm(x.from)) ?? null, fromName: x.from, to: idByName.get(norm(x.to)) }));
   }
@@ -568,6 +606,7 @@ function datasetHash(config, players, games, log = [], photos = null, tournament
     JSON.stringify(Object.keys(config).sort().map(k => [k, config[k]])),
     [...players.values()].map(p => `${p.id}:${p.name}:${p.active ? 1 : 0}:${p.accounts.join(';')}`).sort().join(','),
     String(games.length),
+    `edits:${games.reduce((n, g) => n + (g.edits?.length || 0), 0)}`,
   ];
   for (const g of games) {
     parts.push(`${Math.round(g.t * 86400)}${g.source[0]}${g.winners.join('+')}>${g.losers.join('+')}`);

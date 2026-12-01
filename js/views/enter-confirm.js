@@ -12,7 +12,7 @@ export function confirmResult(ctx, W, L, name, onOk) {
   openSheet({
     title: `${resultSentence(W, L, name)} · eintragen?`,
     body: [
-      h('p', {}, `Wird als ${kind} mit der Uhrzeit von jetzt eingetragen und zählt gleich in der Wertung. Ein Fehler lässt sich danach nur über „Problem melden“ korrigieren.`),
+      h('p', {}, `Wird als ${kind} mit der Uhrzeit von jetzt eingetragen und zählt gleich in der Wertung. Gleich danach lässt es sich rückgängig machen, später auf der Seite des Spiels bearbeiten.`),
       at != null ? h('p', { class: 'hint' }, `Schon um ${fmt.clock(at)} Uhr eingetragen. Trotzdem noch einmal?`) : null,
     ],
     actions: [

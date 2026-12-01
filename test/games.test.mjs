@@ -102,5 +102,5 @@ test('loader marks swapped games as corrected', () => {
   const d2 = load(raw);
   const g = d2.games.find(x => x.ref === ref);
   assert.equal(g.corrected, true);
-  assert.equal(d2.games.filter(x => x.corrected).length, 1);
+  assert.equal(d2.games.filter(x => x.corrected && !x.edits).length, 1);   // the demo has one more, changed in the app (Phase 18d)
 });

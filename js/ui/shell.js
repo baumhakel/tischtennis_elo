@@ -348,6 +348,9 @@ export function createShell(root, { store, actions }) {
       // Phase 18b: the moment right after the game is when people take a photo
       games.length === 1 && model.dataset.config.photos_url
         ? h('a', { class: 'notice-action', href: formatHash({ view: 'spiel', params: { ref: games[0].ref, foto: '1' }, filters: s.filters }) }, 'Foto') : null,
+      // Phase 18d: the result this app just sent can be taken back for a minute (deletes it via app_corrections)
+      n.undo && games.length === 1
+        ? h('button', { type: 'button', class: 'notice-action link', onclick: () => actions.undo(games[0].ref) }, 'Rückgängig') : null,
       close);
   }
 

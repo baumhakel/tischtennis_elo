@@ -1,6 +1,6 @@
 // Ergebnis eintragen (Phase 18a, #/eintragen): Einzel or Doppel, who won, who lost, the Siegchance and the
 // Elo-Punkte as on Tisch, a confirmation, then the app sends the Ergebnis form itself (app/submit.js) and
-// says whether the game arrived. Wrong entries are fixed via `corrections`, as before (no undo).
+// says whether the game arrived. Phase 18d: „Rückgängig“ in the notice, later „Spiel bearbeiten“ on the game page.
 // The picks live in this module for the session (not in the URL).
 import { h, render } from '../ui/dom.js';
 import * as fmt from '../ui/format.js';
@@ -33,7 +33,7 @@ function page(ctx, rerender) {
   const name = id => ctx.names.get(id) ?? ctx.baseModel.dataset.players.get(id)?.name ?? id;
   const head = viewHead('Ergebnis eintragen', null, { info: [
     'Wähle die Sieger und die Verlierer. Die App trägt das Spiel ins Ergebnis-Formular ein, genau als hättest du es selbst ausgefüllt, und zeigt danach, ob es angekommen ist.',
-    'Ein falsch eingetragenes Spiel bitte über „Problem melden“ (auf der Seite des Spiels) melden. Es wird dann korrigiert.'] });
+    'Gleich nach dem Eintragen lässt sich das Spiel rückgängig machen. Später kann es jeder, der mitgespielt hat, auf der Seite des Spiels bearbeiten (eine Zeit lang nach dem Eintragen). Sonst bitte über „Problem melden“ melden.'] });
   if (!formReady(cfg, 'result')) {
     return [head, h('p', {}, 'Das Eintragen in der App ist noch nicht eingerichtet.'),
       cfg.form_result_url ? h('p', {}, h('a', { class: 'button-link', href: cfg.form_result_url, target: '_blank', rel: 'noopener', 'data-form': 'ergebnis' }, 'Zum Ergebnis-Formular')) : null];

@@ -12,6 +12,8 @@ import { createPipeline } from './app/pipeline.js';
 import { createAfterEntry } from './app/after-entry.js';
 import { createSubmit, formTransport, demoTransport } from './app/submit.js';
 import { createPhotos } from './app/photos.js';
+import { createEdit } from './app/edit.js';
+import { editAccess } from './core/edit.js';
 import { photoClient } from './io/photos.js';
 import { readPhotos, writePhoto, deletePhotos, prunePhotos } from './io/photo-cache.js';
 import { demoPhotoClient } from './io/demo-photos.js';
@@ -56,15 +58,24 @@ const install = createInstall({ store });
 let storage;
 try { storage = window.localStorage; storage.getItem('x'); } catch { const m = new Map(); storage = { getItem: k => m.get(k) ?? null, setItem: (k, v) => m.set(k, String(v)), removeItem: k => m.delete(k) }; }
 const usage = createUsage({ storage, version: APP_VERSION, onChange: u => store.set({ usage: u }) });   // early: the browser may offer installing right away
-const afterEntry = createAfterEntry({ store, refresh: () => pipeline.refresh(), hasToken: () => !!auth.getToken() });
+// Phase 18d: may the signed-in account change this game now? (core/edit.js; Fotos.gs checks the same again)
+const access = game => {
+  const ds = store.get().data.model?.dataset;
+  return ds ? editAccess(ds, game, store.get().auth.email, now()) : { ok: false, reason: 'setup' };
+};
+const afterEntry = createAfterEntry({ store, refresh: () => pipeline.refresh(), hasToken: () => !!auth.getToken(),
+  undoable: refs => { const g = store.get().data.model?.dataset.games.find(x => x.ref === refs[0]); return !!g && access(g).ok; } });
 // entering in the app (Phase 18a): results and reports as form responses, Verwaltung via the pre-filled form
 const submit = createSubmit({ store, afterEntry, storage, transport: demo ? demoTransport(demoBox) : formTransport() });
-// photos (Phase 18b): the web app of Fotos.gs (demo: drawn in the browser), images cached forever on the device
+// photos (Phase 18b): images cached forever on the device
 const currentDataset = () => store.get().data.model?.dataset || null;
+// the web app of Fotos.gs (demo: drawn in the browser). Phase 18d: game edits and „Rückgängig“ go through it too
+const photoBackend = demo ? demoPhotoClient(demoBox, currentDataset)
+  : photoClient({ url: () => currentDataset()?.config.photos_url, token: () => auth.getToken() });
+const edit = createEdit({ store, client: photoBackend, refresh: () => pipeline.refresh() });
 const photos = createPhotos({
   store, storage, nowSerial: now, refresh: () => pipeline.refresh(),
-  client: demo ? demoPhotoClient(demoBox, currentDataset)
-    : photoClient({ url: () => currentDataset()?.config.photos_url, token: () => auth.getToken() }),
+  client: photoBackend,
   cache: demo
     ? (() => { const m = new Map(); return { read: async ks => new Map(ks.filter(k => m.has(k)).map(k => [k, m.get(k)])), write: async (k, b) => { m.set(k, b); }, remove: async ks => ks.forEach(k => m.delete(k)), prune: async () => 0 }; })()
     : { read: readPhotos, write: writePhoto, remove: deletePhotos, prune: prunePhotos },
@@ -106,6 +117,19 @@ const actions = {
     setTimeout(() => { if (store.get().notice === notice) store.set({ notice: null }); }, 6000);
   },
   removePhoto: id => photos.remove(id),
+  /** Phase 18d: may the signed-in account change this game now? → core/edit.js editAccess */
+  editAccess: game => access(game),
+  /** Phase 18d: changes = [{ action, wrong, right }] → 'ok' | 'refused' | 'offline' | 'unavailable' */
+  editGame: (ref, changes, done) => edit.send(ref, changes, { done }),
+  /** Phase 18d: „Rückgängig“ in the notice after a result arrived: deletes that game. */
+  async undo(ref) {
+    const g = store.get().data.model?.dataset.games.find(x => x.ref === ref);
+    if (!g) return 'unavailable';
+    const r = await edit.send(ref, [{ action: 'void', wrong: '', right: '' }],
+      { done: 'Rückgängig gemacht, das Spiel ist gelöscht.', checking: 'Wird rückgängig gemacht …' });
+    if (r === 'ok') submit.forget(g.winners, g.losers);
+    return r;
+  },
   setWinnerPhoto: (id, tournament) => photos.setWinner(id, tournament),   // Phase 18
   setFaces: on => photos.setFaces(on),
   facesOn: () => photos.faces(),

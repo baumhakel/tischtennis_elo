@@ -2,6 +2,11 @@
 // io/demo.js are drawn here (colourful shapes and initials, a table-tennis table; no real faces); uploads and
 // deletions go to demoForms (io/demo.js), so they appear in the demo data on the next read. Browser only (canvas).
 import { initials } from '../core/photos.js';
+import { editAccess } from '../core/edit.js';
+import { nowSerial } from '../core/normalize.js';
+import { SHEET_TIMEZONE } from '../config.js';
+import { DEMO_EMAIL } from './demo.js';
+import { PhotoError } from './photos.js';
 
 const HUES = [152, 210, 28, 280, 350, 190, 45, 120, 320, 240, 10, 170, 260, 80, 300];
 
@@ -74,6 +79,15 @@ export function demoPhotoClient(demo, dataset) {
     async upload(o) { return demo.addPhoto(o); },
     async remove(id) { demo.removePhoto(id); },
     async setWinner(id, tournament) { demo.setWinnerPhoto(id, tournament); },
+    /** Phase 18d: the same checks as Fotos.gs (core/edit.js), then a row in the demo's app_corrections. */
+    async edit(ref, changes) {
+      const ds = dataset();
+      const game = ds?.games.find(g => g.ref === ref);
+      if (!game) throw new PhotoError('not_found', 'Dieses Spiel gibt es nicht (mehr).');
+      const a = editAccess(ds, game, DEMO_EMAIL, nowSerial(SHEET_TIMEZONE));
+      if (!a.ok) throw new PhotoError('forbidden', 'Dieses Spiel kannst du nicht mehr ändern.');
+      demo.addEdit(ref, changes);
+    },
     async get(ids, size = 'thumb') {
       const out = new Map(), ds = dataset();
       for (const id of ids) {

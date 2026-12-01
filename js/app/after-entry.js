@@ -6,12 +6,15 @@
 //                        or 'sent' (demo: checked like sent()). Arrival = a new row in management_log for that action.
 // A new game is marked briefly in Letzte Spiele and announced in a small notice. If nothing arrived:
 // „Noch nicht angekommen“ with „Aktualisieren“. No DOM: main.js wires the events, ui/shell.js draws the notice.
+// Phase 18d: when the signed-in account may edit the one new game (undoable), the notice offers „Rückgängig“ and
+// stays UNDO_MS instead of FRESH_MS (app/edit.js does the undo).
 //
-//   state.notice = null | { kind: 'arrived', refs } | { kind: 'missing', text? } | { kind: 'checking', text? }
+//   state.notice = null | { kind: 'arrived', refs, undo? } | { kind: 'missing', text? } | { kind: 'checking', text? }
 //                | { kind: 'done', text } | { kind: 'refused', text }   (Verwaltung)
 //                | { kind: 'sent', text } | { kind: 'offline' }        (set by app/submit.js)
 //   state.fresh  = null | [game_ref…]     games to mark in the lists, cleared after FRESH_MS
 import { reasonText } from '../core/manage.js';
+import { UNDO_MS } from './edit.js';
 
 export const WAIT_MS = 30 * 60 * 1000;     // a form opened longer ago than this is forgotten
 export const FRESH_MS = 8000;              // how long a new game (or a done notice) stays
@@ -37,6 +40,13 @@ export function tournamentOutcome(request, ds, before) {
   return { ok: false, text: `Angekommen, aber nicht gewertet: ${issue ? issue.text.replace(/^Spiel \d+: /, '') : 'unbekannter Grund'}` };
 }
 
+/** Phase 18d: exactly one new game, and it is the result this app sent ({ winners, losers }, any order within a side). */
+export function isMine(result, fresh) {
+  if (!result || fresh.length !== 1) return false;
+  const g = fresh[0], same = (a, b) => a.length === b.length && a.every(x => b.includes(x));
+  return same(g.winners, result.winners) && same(g.losers, result.losers);
+}
+
 const tournamentRows = ds => new Set((ds?.tournaments || []).flatMap(t => (t.entries || []).map(e => e.row)));
 
 /**
@@ -50,9 +60,10 @@ export function manageOutcome(request, newRows) {
 }
 
 /**
- * @param {{ store, refresh: () => Promise<boolean>, hasToken: () => boolean, clock?: () => number, later?: (fn, ms) => any }} o
+ * @param {{ store, refresh: () => Promise<boolean>, hasToken: () => boolean, undoable?: (refs: string[]) => boolean,
+ *           clock?: () => number, later?: (fn, ms) => any }} o
  */
-export function createAfterEntry({ store, refresh, hasToken, clock = Date.now, later = setTimeout }) {
+export function createAfterEntry({ store, refresh, hasToken, undoable = () => false, clock = Date.now, later = setTimeout }) {
   let pending = null;   // { at, before: Set<game_ref>, logLen, request? }
 
   function capture(request = null) {
@@ -70,8 +81,9 @@ export function createAfterEntry({ store, refresh, hasToken, clock = Date.now, l
     later(() => {
       const s = store.get();
       if (fresh && s.fresh === fresh) store.set({ fresh: null });
-      if (s.notice === notice || (fresh && s.notice?.refs === fresh)) store.set({ notice: null });
+      if (!notice.undo && (s.notice === notice || (fresh && s.notice?.refs === fresh))) store.set({ notice: null });
     }, FRESH_MS);
+    if (notice.undo) later(() => { if (store.get().notice?.refs === fresh) store.set({ notice: null }); }, UNDO_MS);
   };
 
   /** Did it arrive? Announces it if so. final: say „missing“ if not. */
@@ -93,7 +105,8 @@ export function createAfterEntry({ store, refresh, hasToken, clock = Date.now, l
     const fresh = arrivedGames(pending.before, ds?.games || []);
     if (fresh.length) {
       const refs = fresh.map(g => g.ref);
-      finish({ kind: 'arrived', refs }, refs);
+      // only when the app sent it (pending.sent): a game entered in the form is no „Rückgängig“ of the app
+      finish({ kind: 'arrived', refs, ...(isMine(pending.result, fresh) && undoable(refs) ? { undo: true } : {}) }, refs);
       return true;
     }
     if (final) store.set({ notice: { kind: 'missing' } });
@@ -127,7 +140,7 @@ export function createAfterEntry({ store, refresh, hasToken, clock = Date.now, l
       if (store.get().notice?.kind === 'missing') store.set({ notice: null });
     },
     /** The app is about to send a result itself (call before sending: the games known now are the „before“). */
-    sending() { return capture(); },
+    sending(result = null) { const ok = capture(); if (ok && result) pending.result = result; return ok; },
     /** The app is about to send a tournament result ({ tournament, nr }). */
     tournamentSending(request) { return capture(request); },
     /** The result was sent: check the sheet shortly. */

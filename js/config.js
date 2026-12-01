@@ -1,6 +1,6 @@
 // Static app constants. No side effects: safe to import from core/ (browser, worker, Node).
 
-export const APP_VERSION = '2.0.0-dev.19';   // bump to invalidate the browser cache
+export const APP_VERSION = '2.0.0-dev.20';   // bump to invalidate the browser cache
 
 // >>> FILL IN: OAuth client ID (ends in .apps.googleusercontent.com)
 export const CLIENT_ID = '975581090195-pgfv9ptq40fkp728151hqpru116pg732.apps.googleusercontent.com';
@@ -23,10 +23,11 @@ export const TABS = {
   turniere: 'turniere',               // Phase 18: one row per tournament (settings); optional tab
   turnier_teilnehmer: 'turnier_teilnehmer',   // Phase 18: who plays in which tournament; optional tab
   turnier_ergebnisse: 'turnier_ergebnisse',   // Phase 18: responses of the Turnierergebnis form; optional tab
+  app_corrections: 'app_corrections',  // Phase 18d: game edits made in the app (written by Fotos.gs); optional tab
 };
 
 // Tabs that may not exist yet: if the sheet doesn't have them, they are read as empty (io/sheets.js).
-export const OPTIONAL_TABS = ['fotos', 'turniere', 'turnier_teilnehmer', 'turnier_ergebnisse'];
+export const OPTIONAL_TABS = ['fotos', 'turniere', 'turnier_teilnehmer', 'turnier_ergebnisse', 'app_corrections'];
 
 // Column headers per tab, matched case-insensitively (trimmed, spaces collapsed).
 // Each entry lists accepted header spellings; the first one is canonical.
@@ -42,12 +43,15 @@ export const COLUMNS = {
     wrong_player: ['wrong_player'], right_player: ['right_player'] },
   management_log: { timestamp: ['timestamp'], action: ['action'], player_id: ['player_id'], old_value: ['old_value'],
     new_value: ['new_value'], status: ['status'] },
+  app_corrections: { timestamp: ['timestamp'], game_ref: ['game_ref'], action: ['action'], wrong_player: ['wrong_player'],
+    right_player: ['right_player'], by: ['by'] },
 };
 
 // Optional columns: missing ones are not an error.
 export const OPTIONAL_COLUMNS = {
   legacy: ['source_row'],
   corrections: ['note', 'played_at', 'wrong_player', 'right_player'],
+  app_corrections: ['wrong_player', 'right_player', 'by'],
   players: ['google_accounts'],
 };
 
@@ -139,6 +143,9 @@ export const CONFIG_DEFAULTS = {
   photos_thumb_edge:             { type: 'integer', value: 256,  min: 64 },     // square preview / profile picture in px
   photos_jpeg_quality:           { type: 'number',  value: 0.82, min: 0.3, max: 0.95 },
   photos_per_day:                { type: 'integer', value: 30,   min: 1 },      // uploads per account and day (checked by Fotos.gs)
+  // Phase 18d: a game can be edited in the app this long after it was entered, by its players (Verwaltung: always).
+  // Checked by Fotos.gs (the rule) and the app (whether the button shows).
+  edit_window_hours:             { type: 'number',  value: 24,   min: 0 },
   photos_cache_mb:               { type: 'integer', value: 150,  min: 10 },     // full images kept on the device (previews always)
   // Phase 18: tournaments. The Turnierergebnis form (written by setupTurnier in Turnier.gs, entry IDs by writeFormIds)
   form_tournament_url:           { type: 'url',     value: '', optional: true },

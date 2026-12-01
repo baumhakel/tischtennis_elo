@@ -846,6 +846,7 @@ a.button-link { min-height: 44px; box-sizing: border-box; }
 .edit-photo canvas.preview-canvas { max-height: 52vh; width: auto; }
 .form-field input[type="range"] { padding: 0; border: 0; background: none; }
 .btn.danger { border-color: var(--down); color: var(--down); }
+button.secondary.danger { border-color: var(--down); color: var(--down); }   /* Phase 18d: Spiel löschen */
 
 /* viewer: full screen, swipe through */
 body.viewer-open { overflow: hidden; }

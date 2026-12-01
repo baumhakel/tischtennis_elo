@@ -4,6 +4,7 @@
 //
 //   result(winners, losers) → 'sent' | 'offline' | 'unavailable'     then app/after-entry.js checks arrival
 //   recentResult(winners, losers) → ms of the same result sent from this device within duplicate_window_minutes, or null
+//   forget(winners, losers) the result was undone (Phase 18d): drop it from that list
 //   tournament(id, match, sets) → 'sent' | 'offline' | 'unavailable'   Phase 18: checked by after-entry.tournamentSent
 //   support(answers)        → 'sent' | 'offline' | 'unavailable'     („Gesendet“: the app can't read the Support tab)
 //   managementUrl(action, fields) → the Verwaltung form, pre-filled (null if not set up)
@@ -51,7 +52,7 @@ export function createSubmit({ store, afterEntry, transport, storage = null, clo
     async result(winners, losers) {
       const c = cfg();
       if (!formReady(c, 'result', ['winner1', 'loser1', ...(winners.length > 1 ? ['winner2', 'loser2'] : [])])) return 'unavailable';
-      afterEntry.sending();
+      afterEntry.sending({ winners, losers });
       try {
         await transport.send('result', c, resultAnswers(winners, losers, nameOf));
       } catch {
@@ -64,6 +65,14 @@ export function createSubmit({ store, afterEntry, transport, storage = null, clo
       count('eintragen-ergebnis');
       afterEntry.sent();
       return 'sent';
+    },
+
+    /** Phase 18d: after „Rückgängig“, forget the result in the duplicate hint (entering it again is no duplicate). */
+    forget(winners, losers) {
+      const key = resultKey(winners, losers);
+      const log = readLog();
+      const i = log.map(x => x.key).lastIndexOf(key);
+      if (i >= 0) writeLog(log.filter((_, k) => k !== i));
     },
 
     async tournament(id, match, sets) {

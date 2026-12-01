@@ -33,6 +33,7 @@ export const VIEWS = [
   { id: 'ruhmeshalle', title: 'Ruhmeshalle',                  load: () => import('./hall.js') },
   { id: 'eintragen',   title: 'Ergebnis eintragen', menu: false, load: () => import('./enter.js') },     // Phase 18a: Mitmachen
   { id: 'melden',      title: 'Problem melden',   menu: false, load: () => import('./report.js') },
+  { id: 'bearbeiten',  title: 'Spiel bearbeiten', menu: false, load: () => import('./edit.js') },          // Phase 18d: from the game page
   { id: 'verwalten',   title: 'Spieler verwalten', menu: false, load: () => import('./manage.js') },
   { id: 'fotos',       title: 'Fotos',                          load: () => import('./photos.js') },   // Phase 18b
   { id: 'turnier',     title: 'Turnier',          menu: false, load: () => import('./tournament.js') },   // Phase 18

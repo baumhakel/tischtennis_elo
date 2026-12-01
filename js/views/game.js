@@ -11,6 +11,8 @@ import { shareButton } from '../ui/share.js';
 import { gameSpec } from './share-cards.js';
 import { formReady } from '../app/forms.js';
 import { photoStrip, openUpload } from './photo-ui.js';
+import { editGroups, editorName, changeText } from '../core/edit.js';
+import { norm } from '../core/normalize.js';
 
 export default {
   id: 'spiel',
@@ -71,7 +73,7 @@ function page(ctx) {
   return [
     viewHead(`${kind}, ${x.approxTime ? `ca. ${fmt.date(x.t)}` : `${fmt.date(x.t)}, ${fmt.time(x.t)} Uhr`}`, null, { key: 'spiel', back: true, share: shareButton(() => gameSpec(ctx, g), { name: 'spiel-' + x.ref }), info: [
       'Elo-Punkte: Der Sieger bekommt K × (1 − Siegchance vorher), der Verlierer verliert gleich viele. Im Doppel gilt das für jeden Partner, und die Teamstärke ist der Mittelwert der beiden Elo-Werte.',
-      'Der Zeitstempel unten bestimmt das Spiel eindeutig. Ist das Ergebnis falsch: „Fehler in diesem Spiel melden“ unten, der Zeitstempel steht dann schon in der Meldung.'] }),
+      'Der Zeitstempel unten bestimmt das Spiel eindeutig. Ist das Ergebnis falsch: Wer mitgespielt hat, kann es kurz nach dem Eintragen unten selbst bearbeiten („Spiel bearbeiten“). Sonst „Fehler in diesem Spiel melden“, der Zeitstempel steht dann schon in der Meldung.'] }),
     missing ? h('p', { class: 'error' }, 'Dieses Spiel gibt es in den geladenen Daten nicht (mehr). Angezeigt wird das letzte Spiel.') : null,
     x.dupes ? h('p', { class: 'hint' }, 'Möglicherweise doppelt eingetragen: ',
       x.dupes.map((ref, i) => [i ? ', ' : '', h('a', { class: 'inline-link', ...linkTo(ctx, 'spiel', { ref }) }, dupLabel(dataset, ref))]),
@@ -91,7 +93,8 @@ function page(ctx) {
       h('a', { class: 'tap', ...linkTo(ctx, 'h2h', duelParams) }, x.double ? 'Alle Spiele dieser beiden Teams' : `Alle Begegnungen von ${name(x.winners[0])} und ${name(x.losers[0])}`),
       x.double ? [x.winners, x.losers].map(t => h('a', { class: 'tap', ...linkTo(ctx, 'team', { a: t[0], b: t[1] }) }, `Team ${team(t)}`)) : null,
       h('a', { class: 'tap', ...linkTo(ctx, 'history', {}, { focus: ids }) }, 'Im Verlauf ansehen'),
-      reportLink(ctx, x)),
+      // Phase 18d: players of the game (24 h) and the Verwaltung change it themselves; everyone else reports it
+      ctx.actions.editAccess?.(x).ok ? h('a', { class: 'tap', ...linkTo(ctx, 'bearbeiten', { ref: x.ref }) }, 'Spiel bearbeiten') : reportLink(ctx, x)),
     h('div', { class: 'pager' },
       g > 0 ? h('a', { class: 'secondary-btn', ...gameLink(ctx, g - 1) }, '‹ Voriges Spiel') : h('span'),
       g < games.length - 1 ? h('a', { class: 'secondary-btn', ...gameLink(ctx, g + 1) }, 'Nächstes Spiel ›') : h('span')),
@@ -101,13 +104,19 @@ function page(ctx) {
         : x.source === 'turnier' ? h('span', {}, h('a', { class: 'inline-link', ...linkTo(ctx, 'turnierspiel', { id: x.tournament.id, nr: x.tournament.nr }) },
           `${ctx.model.dataset.tournaments?.find(t => t.id === x.tournament.id)?.name || 'Turnier'}, Spiel ${x.tournament.nr}`), `, Zeile ${x.row} im Tab „turnier_ergebnisse“`)
         : `Formulareintrag, Zeile ${x.row}`),
-      x.corrected ? [h('dt', {}, 'Korrektur'), h('dd', {}, 'Ergebnis nachträglich getauscht')] : null,
+      x.corrected && !appSwapped(x) ? [h('dt', {}, 'Korrektur'), h('dd', {}, 'Ergebnis nachträglich getauscht')] : null,
       x.moved ? [h('dt', {}, 'Nachgetragen'), h('dd', {}, enteredText(x))] : null,
-      x.replaced ? [h('dt', {}, 'Spieler korrigiert'), h('dd', {}, x.replaced.map(r => `${name(r.to)} statt ${r.from ? name(r.from) : r.fromName}`).join(', '))] : null,
+      handReplaced(x).length ? [h('dt', {}, 'Spieler korrigiert'), h('dd', {}, handReplaced(x).map(r => `${name(r.to)} statt ${r.from ? name(r.from) : r.fromName}`).join(', '))] : null,
+      x.edits ? [h('dt', {}, 'Bearbeitet'), h('dd', {}, editGroups(x.edits).map((e, i) => [i ? h('br') : null,
+        `${editorName(dataset, e.by, name)}${e.at != null ? `, ${fmt.date(e.at)}, ${fmt.time(e.at)} Uhr` : ''}: ${changeText(e.changes)}`]))] : null,
       h('dt', {}, 'Zeitstempel'), h('dd', {}, h('code', {}, x.ref)),
       dup > 1 ? [h('dt', {}, 'Hinweis'), h('dd', {}, `${dup} Spiele haben diesen Zeitstempel, hier steht das erste.`)] : null),
   ];
 }
+
+/** Phase 18d: app edits are listed under „Bearbeitet“, so the plain correction lines leave them out. */
+const appSwapped = x => (x.edits || []).filter(e => e.action === 'swap').length % 2 === 1;
+const handReplaced = x => (x.replaced || []).filter(r => !(x.edits || []).some(e => e.action === 'replace' && norm(e.wrong) === norm(r.fromName)));
 
 /** „Fehler in diesem Spiel melden“: in the app with the game filled in (Phase 18a), or the Support form. */
 function reportLink(ctx, x) {

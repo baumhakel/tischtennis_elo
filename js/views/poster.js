@@ -28,8 +28,13 @@ import { posterGeometry, marks, PX } from './print-tournament.js';
 // The light theme's validated series palette (the poster is always light) and its marks.
 export const SLOTS = ['#2a78d6', '#eb6834', '#1baf7a', '#eda100', '#e87ba4', '#008300', '#6250d6', '#e34948'];
 const UP = '#1D7A52', DOWN = '#C2332B', MUTED = '#5F6863', LINE = '#7D8682', CONTEXT = '#A3ABA7', INK = '#1F1F1F', ORANGE = '#C2571A';
-const W = 420, H = 594, M = 10, SEAM = 297, OVER = 8, BOTTOM = 20;       // mm
-const TOP_BOX = [M, SEAM - 14], LOW_BOX = [SEAM + 8, H - BOTTOM];         // the two halves (y from, y to)
+const W = 420, H = 594, M = 10, SEAM = 297, OVER = 8;                    // mm
+// The lower A2 sheet shows the poster from SEAM − OVER − 6 (6 mm cut strip) to PAPER_END: the bottom of the drawn
+// A2 page is not on paper at all. Everything stays ≥ 10 mm inside the paper (office printers can't print the edge).
+const PAPER_END = SEAM - OVER - 6 + 297;                                   // 580
+const TOP_BOX = [M, SEAM - 14], LOW_BOX = [SEAM + 8, PAPER_END - 16];     // the two halves (y from, y to)
+const FOOT_Y = PAPER_END - 13;                                             // footer and the riddle's answer
+const SLACK = 3;                                                           // mm kept free when fitting (print may wrap a line differently)
 const BASE = 3.8;                                                          // mm, body type at A2
 const FITS = [1, 0.95, 0.9, 0.86, 0.82, 0.78];                             // never smaller than 78 % (readability)
 
@@ -69,6 +74,8 @@ export function mountPoster(el, ctx) {
   return { update, unmount() { document.getElementById('pp-page-style')?.remove(); } };
 }
 
+const CSS_VERSION = '2';                                                  // = --pp-css in css/app.css (.pp-sheets)
+const WARN = ' Achtung: Etwas passt auch klein nicht ganz in seinen Bereich. Bitte einen anderen Monat oder ein größeres Format wählen und die Vorschau prüfen.';
 const FORMATS = [['a3', 'A3'], ['a2', 'A2 aus zwei A3'], ['a1', 'A1 aus vier A3']];
 
 function page(el, ctx, redo) {
@@ -90,6 +97,11 @@ function page(el, ctx, redo) {
       h('div', { class: 'pb-tools' }, sel, seg, h('button', { type: 'button', onclick: () => window.print() }, 'Drucken')),
       status),
     sheets);
+  // the poster's script and stylesheet must be of the same version (a cached old app.css garbles the layout)
+  if (getComputedStyle(sheets).getPropertyValue('--pp-css').trim() !== CSS_VERSION) {
+    status.textContent = 'Die Seite hat noch das alte Aussehen (Stylesheet) im Zwischenspeicher. Bitte neu laden: Strg + F5 (Mac: Cmd + Shift + R).';
+    return;
+  }
   if (!ctx.badges) { status.textContent = 'Abzeichen und Monatssieger werden noch berechnet …'; return; }
   const data = posterData(base, ctx.badges, { ...want, now: ctx.now, tournaments: ctx.tournaments?.list || [] });
   const measure = h('div', { class: 'pb-measure' });
@@ -99,13 +111,13 @@ function page(el, ctx, redo) {
     try {
       if (format === 'a1') {
         const r = layoutA1(ctx, data, sheets, measure, d3);
-        status.textContent = r ? `${issue} A1 aus vier A3-Blättern (hoch, zusammen ${Math.round(r.g.W)} × ${Math.round(r.g.H)} mm).`
+        status.textContent = r ? `${issue} A1 aus vier A3-Blättern (hoch, zusammen ${Math.round(r.g.W)} × ${Math.round(r.g.H)} mm).${r.leak ? WARN : ''}`
           : 'Zu viel Inhalt für vier A3-Blätter. Bitte A2 oder A3 wählen.';
         return;
       }
-      const { poster, scales } = layoutHalves(ctx, data, measure, d3);
+      const { poster, scales, leak } = layoutHalves(ctx, data, measure, d3);
       paginate(poster, sheets);
-      status.textContent = `${issue} ${format === 'a3' ? 'A3, ein Blatt.' : 'A2 aus zwei A3-Blättern (quer).'}${scales.some(x => x < 1) ? ` Schrift ${Math.round(Math.min(...scales) * 100)} %, damit alles Platz hat.` : ''}`;
+      status.textContent = `${issue} ${format === 'a3' ? 'A3, ein Blatt.' : 'A2 aus zwei A3-Blättern (quer).'}${scales.some(x => x < 1) ? ` Schrift ${Math.round(Math.min(...scales) * 100)} %, damit alles Platz hat.` : ''}${leak ? WARN : ''}`;
     } catch (e) { status.textContent = `Der Aushang konnte nicht gesetzt werden: ${e.message}`; }
     finally { measure.remove(); }
   });
@@ -126,10 +138,54 @@ function layoutHalves(ctx, D, measure, d3) {
     poster = halves(ctx, D, S);
     render(measure, poster);
     scales = fit(poster);
+    if (!scales.ok) continue;
+    drawCharts(ctx, D, poster, d3);
+    // print may lay out a little differently: step down while anything sticks out of its half or its chart
+    const halfs = [...poster.querySelectorAll('.pp-half')];
+    let guard = 0;
+    for (let i = halfs.findIndex(x => leaks(x)); i >= 0 && guard < 20; i = halfs.findIndex(x => leaks(x)), guard++) {
+      const j = FITS.indexOf(scales.k[i]);
+      if (j < 0 || j === FITS.length - 1) { scales.ok = false; break; }
+      scales.k[i] = FITS[j + 1];
+      halfs[i].style.fontSize = `${BASE * scales.k[i]}mm`;
+      drawCharts(ctx, D, poster, d3);
+    }
     if (scales.ok) break;
   }
-  drawCharts(ctx, D, poster, d3);
-  return { poster, scales: scales.k };
+  if (!scales.ok) drawCharts(ctx, D, poster, d3);                        // nothing fitted fully: draw the last try
+  return { poster, scales: scales.k, leak: [...poster.querySelectorAll('.pp-half')].some(x => leaks(x)) };
+}
+
+/**
+ * Does any text or mark stick out of its box? Text against the box (a half or an A1 quarter), marks in a chart
+ * against their chart. Measured on the real glyphs in this browser, with its fonts.
+ */
+export function leaks(box) {
+  const B = box.getBoundingClientRect(), tol = 0.5;
+  const out = (r, R) => r.width + r.height > 0 && (r.left < R.left - tol || r.right > R.right + tol || r.top < R.top - tol || r.bottom > R.bottom + tol);
+  const tw = document.createTreeWalker(box, NodeFilter.SHOW_TEXT);
+  const range = document.createRange();
+  for (let t; (t = tw.nextNode());) {
+    if (!t.textContent.trim() || t.parentElement.closest('svg')) continue;
+    range.selectNodeContents(t);
+    const fs = parseFloat(getComputedStyle(t.parentElement).fontSize) || 10;
+    const outT = r => r.width > 0 && (r.left < B.left - tol || r.right > B.right + tol || r.top < B.top - fs * 0.3 || r.bottom > B.bottom + fs * 0.15);
+    for (const r of range.getClientRects()) if (outT(r)) return true;      // (glyphs of big type may overshoot their line a little)
+  }
+  for (const svg of box.querySelectorAll('svg.pp-chart')) {
+    const R = svg.getBoundingClientRect();
+    for (const e of svg.querySelectorAll('text, circle')) if (out(e.getBoundingClientRect(), R)) return true;
+  }
+  return false;
+}
+
+/** Height the content of a half needs (the charts that fill the rest are measured at their minimum). */
+function natural(half) {
+  half.classList.add('pp-fitting');
+  const top = half.getBoundingClientRect().top;
+  const h_ = Math.max(...[...half.children].map(c => c.getBoundingClientRect().bottom - top));
+  half.classList.remove('pp-fitting');
+  return h_;
 }
 
 /** Shrinks the type of each half in steps until it fits its box. → { k: [scale per half], ok } */
@@ -140,7 +196,7 @@ function fit(poster) {
     for (const x of FITS) {
       scale = x;
       half.style.fontSize = `${BASE * x}mm`;
-      if (half.scrollHeight <= half.clientHeight + 1) { fits = true; break; }
+      if (natural(half) <= half.clientHeight - SLACK / PX) { fits = true; break; }
     }
     ok = ok && fits;
     return scale;
@@ -155,8 +211,8 @@ function halves(ctx, D, S) {
     h('div', { class: 'pp-cols pp-end' }, S.outlook || h('div'), S.corner));
   return h('div', { class: 'pp-poster', style: `width:${W}mm;height:${H}mm` },
     h('div', { class: 'pp-seam', style: `top:${SEAM - 6}mm` }), top, low,
-    S.answer ? h('div', { class: 'pp-answer', style: `top:${H - BOTTOM + 3}mm;right:10mm` }, S.answer) : null,
-    h('div', { class: 'pp-foot', style: `top:${H - BOTTOM + 3}mm;left:10mm` }, S.foot));
+    S.answer ? h('div', { class: 'pp-answer', style: `top:${FOOT_Y}mm;right:10mm` }, S.answer) : null,
+    h('div', { class: 'pp-foot', style: `top:${FOOT_Y}mm;left:10mm` }, S.foot));
 }
 
 function pageStyle(css) {
@@ -188,10 +244,10 @@ function paginate(poster, sheets) {
   };
   const glue = [h('div', { class: 'pb-mark pb-glue', style: `left:0;top:${SEAM - OVER}mm;width:420mm;height:${OVER}mm` }),
     h('div', { class: 'pb-marktext', style: `left:210mm;top:${SEAM - OVER - 4}mm;transform:translateX(-50%)` }, 'Klebestreifen: Blatt 2 hier anlegen'),
-    h('div', { class: 'pb-pageno', style: 'right:4mm;top:3mm' }, '1 / 2')];
+    h('div', { class: 'pb-pageno', style: 'right:10mm;top:6mm' }, '1 / 2')];
   const cut = [h('div', { class: 'pb-mark', style: 'left:0;top:6mm;width:420mm;height:0;border-top:0.3mm dashed #1D5E46' }),
     h('div', { class: 'pb-marktext', style: 'left:210mm;top:1.5mm;transform:translateX(-50%)' }, '✂ hier abschneiden'),
-    h('div', { class: 'pb-pageno', style: 'right:4mm;bottom:3mm' }, '2 / 2')];
+    h('div', { class: 'pb-pageno', style: 'right:10mm;bottom:6mm' }, '2 / 2')];
   render(sheets, sheet(0, 0, glue), sheet(SEAM - OVER, 6, cut));
 }
 
@@ -205,32 +261,34 @@ function layoutA1(ctx, D, sheets, measure, d3) {
   const order = ['head', 'cards', 'bump', 'graph1', 'graph2', 'graph3', 'records', 'lows', 'tour', 'badges', 'hall', 'outlook', 'corner'];
   const FOOT = 9;                                                          // mm kept free at the bottom of the last quarter
   const caps = g.regions.map((r, i) => r.h - (i === g.regions.length - 1 ? FOOT : 0));
-  let chosen = null;
+  let built = null;
   for (const fs of A1_SIZES) {
     const cols = Math.max(3, Math.min(6, Math.round(width / (fs * 15))));
     const S = sections(ctx, D, { badges: ctx.baseModel.dataset.config.poster_max_badges || 12, cols, a1: true });
     S.head = h('div', { class: 'pp-a1-head' }, S.masthead, S.numbers);    // the masthead keeps its numbers
     const blocks = order.map(k => S[k]).filter(Boolean);
     render(measure, h('div', { class: 'pp-poster pp-a1', style: `position:relative;font-size:${fs}mm` }, blocks.map(b => h('div', { style: `width:${width}mm` }, b))));
-    const packed = packQuarters(blocks.map(b => b.getBoundingClientRect().height * PX), caps, fs * 1.6);
-    if (packed) { chosen = { fs, S, blocks, packed }; break; }
+    const packed = packQuarters(blocks.map(b => b.getBoundingClientRect().height * PX + SLACK), caps, fs * 1.6);
+    if (!packed) continue;
+    const poster = h('div', { class: 'pp-poster pp-a1', style: `width:${g.W}mm;height:${g.H}mm;font-size:${fs}mm` });
+    const regions = g.regions.map(r => h('div', { class: 'pp-region', style: `left:${r.x}mm;top:${r.y}mm;width:${r.w}mm;height:${r.h}mm` }));
+    blocks.forEach((b, i) => {
+      const p = packed[i];
+      b.style.position = 'absolute'; b.style.top = `${p.top}mm`; b.style.left = '0'; b.style.width = '100%';
+      regions[p.region].append(b);
+    });
+    const last = g.regions.length - 1;
+    regions[last].append(
+      h('div', { class: 'pp-foot', style: `left:0;bottom:0;font-size:${fs * 0.7}mm` }, S.foot),
+      S.answer ? h('div', { class: 'pp-answer', style: `right:0;bottom:0;font-size:${fs * 0.7}mm` }, S.answer) : null);
+    poster.append(...regions);
+    render(measure, poster);
+    drawCharts(ctx, D, poster, d3);
+    built = { fs, regions, leak: regions.some(r => leaks(r)) };
+    if (!built.leak) break;                                                // else one size smaller
   }
-  if (!chosen) return null;
-  const { fs, S, blocks, packed } = chosen;
-  const poster = h('div', { class: 'pp-poster pp-a1', style: `width:${g.W}mm;height:${g.H}mm;font-size:${fs}mm` });
-  const regions = g.regions.map(r => h('div', { class: 'pp-region', style: `left:${r.x}mm;top:${r.y}mm;width:${r.w}mm;height:${r.h}mm` }));
-  blocks.forEach((b, i) => {
-    const p = packed[i];
-    b.style.position = 'absolute'; b.style.top = `${p.top}mm`; b.style.left = '0'; b.style.width = '100%';
-    regions[p.region].append(b);
-  });
-  const last = g.regions.length - 1;
-  regions[last].append(
-    h('div', { class: 'pp-foot', style: `left:0;bottom:0;font-size:${fs * 0.7}mm` }, S.foot),
-    S.answer ? h('div', { class: 'pp-answer', style: `right:0;bottom:0;font-size:${fs * 0.7}mm` }, S.answer) : null);
-  poster.append(...regions);
-  render(measure, poster);
-  drawCharts(ctx, D, poster, d3);
+  if (!built) return null;
+  const { fs, regions, leak } = built;
   pageStyle('@page { size: A3 portrait; margin: 0; }');
   const avail = Math.max(300, (sheets.parentElement?.clientWidth || 390) - 10);
   const k = Math.min(1, (avail / 2 - 10) / (g.sw / PX));
@@ -247,7 +305,7 @@ function layoutA1(ctx, D, sheets, measure, d3) {
       h('div', { class: 'pb-sheet', style: `transform:scale(${k})` }, win));
   }));
   sheets.style.gridTemplateColumns = 'repeat(2, max-content)';
-  return { g, fs };
+  return { g, fs, leak };
 }
 
 /**
@@ -434,6 +492,11 @@ function drawCharts(ctx, D, root, d3) {
     const r = svg.getBoundingClientRect(), fs = parseFloat(getComputedStyle(svg).fontSize) || 14;
     const vw = Math.max(40, r.width / fs * 10), vh = Math.max(30, r.height / fs * 10);
     svg.setAttribute('viewBox', `0 0 ${vw.toFixed(1)} ${vh.toFixed(1)}`);
+    // label widths measured with this browser's font (bold, the wider cut), in chart units
+    const probe = s('text', { class: 'pp-lab hi', x: 0, y: -100 });
+    svg.replaceChildren(probe);
+    const cache = new Map();
+    textW = t => { t = String(t); if (!cache.has(t)) { probe.textContent = t; cache.set(t, probe.getComputedTextLength() + 1); } return cache.get(t); };
     return { svg, vw, vh };
   };
   const B = box('pp-bump-svg'); if (B) bumpChart(B, D, slotOf, name);
@@ -444,18 +507,18 @@ function drawCharts(ctx, D, root, d3) {
 
 // labels stay dark (light slot colours as text would be hard to read on paper); the marks carry the colour
 const label = (x, y, t, o = {}) => s('text', { x: x.toFixed(1), y: y.toFixed(1), class: 'pp-lab' + (o.cls ? ' ' + o.cls : ''), 'text-anchor': o.anchor }, t);
-const textW = t => String(t).length * 4.9;                                 // rough width of a label at 8.5 units
+let textW = t => String(t).length * 4.9;                                   // set per chart by drawCharts (measured)
 
 /** Bump chart: Platz per day, thin grey lines, the highlighted ones in their slot colour with names. */
 function bumpChart({ svg, vw, vh }, D, slotOf, name) {
   const days = D.bump.days, N = Math.max(2, D.bump.size);
   const longest = Math.max(...D.bump.series.map(x => textW(name(x.id))));
-  const padL = 14, padR = Math.min(vw * 0.3, longest + 8), padT = 6, padB = 13;
+  const padL = 14, padR = Math.min(vw * 0.3, longest + 8), padT = 6, padB = 15;
   const x = i => padL + i / (days.length - 1) * (vw - padL - padR);
   const y = pl => padT + (pl - 1) / Math.max(1, N - 1) * (vh - padT - padB);
   const kids = [];
   for (let pl = 1; pl <= N; pl++) kids.push(s('text', { x: 1, y: (y(pl) + 3).toFixed(1), class: 'pp-ax' }, String(pl)));
-  days.forEach((d, i) => { const day = serialToParts(d).d; if (day === 1 || day % 7 === 1) kids.push(s('text', { x: x(i).toFixed(1), y: (vh - 1).toFixed(1), class: 'pp-ax', 'text-anchor': 'middle' }, `${day}.`)); });
+  days.forEach((d, i) => { const day = serialToParts(d).d; if (day === 1 || day % 7 === 1) kids.push(s('text', { x: x(i).toFixed(1), y: (vh - 3).toFixed(1), class: 'pp-ax', 'text-anchor': 'middle' }, `${day}.`)); });
   const order = D.bump.series.slice().sort((a, b) => (a.slot != null) - (b.slot != null));
   for (const ser of order) {
     let d = '', pen = false, last = null;

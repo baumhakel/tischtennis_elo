@@ -5,8 +5,9 @@
 //     year, month, from, to, running, issue,
 //     numbers { games, days, maxDay { n, t }, eloMoved, active, newcomers },
 //     players [{ id, place, placeStart, provisional, rating, ratingStart, delta, games, wins, losses, spark, line, new }],
-//     stories [{ kind, … }] (headline first, then teasers), records { … }, allTime [ … ],
+//     stories [{ kind, … }] (headline first, then teasers), records { … }, lows { … } („Pech und Pannen“), allTime [ … ],
 //     network { nodes [{ id, games, delta }], edges [{ a, b, n }], busiest, unmet },
+//     flow { edges [{ from, to, pts }] (net Elo-Punkte from → to in the month), ring [id, id, id] | null, ringPts },
 //     bump { days [serial], series [{ id, places [place|null], slot|null }] },
 //     badges [{ id, badge, level, t }], hall [{ from, riser, leader }], riddle { id, facts [ … ] } | null,
 //     tournament { … } | null }
@@ -85,7 +86,8 @@ export function posterData(model, A, { year, month, now = Infinity, tournaments 
       const before = startP.all.get(id);
       P.set(id, { id, k, games: 0, wins: 0, losses: 0, ratingStart: before ? before.rating : elo.start[k], rating: before ? before.rating : elo.start[k],
         spark: [before ? before.rating : elo.start[k]], days: new Set(), bestWin: null, streak: 0, maxStreak: 0, maxGain: 0, opp: new Map(),
-        cracked: null, isNew: !before, firstT: null, formTimes: [], doubles: 0, oppStreak: new Map(), maxOppStreak: 0, weekdays: new Array(7).fill(0) });
+        cracked: null, isNew: !before, firstT: null, formTimes: [], doubles: 0, oppStreak: new Map(), maxOppStreak: 0, weekdays: new Array(7).fill(0),
+        lStreak: 0, maxLStreak: 0 });
     }
     return P.get(id);
   };
@@ -98,6 +100,7 @@ export function posterData(model, A, { year, month, now = Infinity, tournaments 
   const singles = new Map();                // month singles meetings with results
   const dayCount = new Map();               // form-entry games per day
   const dayGain = new Map();                // `${k}|${day}` → Elo change that day
+  const flowRaw = new Map();                // `${from}|${to}` → Elo-Punkte that went from → to
   let eloMoved = 0;
   const lastOwnT = new Map(), session = new Map();
   let marathon = null;
@@ -115,7 +118,8 @@ export function posterData(model, A, { year, month, now = Infinity, tournaments 
       if (game.double) s.doubles++;
       s.weekdays[weekday(game.t)]++;
       if (!game.approxTime && !game.moved) s.formTimes.push(game.t);
-      if (won) { s.streak++; s.maxStreak = Math.max(s.maxStreak, s.streak); if (d > s.maxGain) s.maxGain = d; } else s.streak = 0;
+      if (won) { s.streak++; s.maxStreak = Math.max(s.maxStreak, s.streak); if (d > s.maxGain) s.maxGain = d; s.lStreak = 0; }
+      else { s.streak = 0; s.lStreak++; s.maxLStreak = Math.max(s.maxLStreak, s.lStreak); }
       const key = `${k}|${day}`;
       dayGain.set(key, (dayGain.get(key) || 0) + (won ? d : -d));
       // sessions (Marathon): own games with gaps ≤ session_gap_minutes
@@ -131,6 +135,8 @@ export function posterData(model, A, { year, month, now = Infinity, tournaments 
     for (const w of W) for (const l of L) {
       const key = w < l ? pairKey(w, l) : pairKey(l, w);
       pairs.set(key, (pairs.get(key) || 0) + (game.double ? 0.5 : 1));
+      const fk = pairKey(l, w);                // each loser's d is shared by the winners
+      flowRaw.set(fk, (flowRaw.get(fk) || 0) + d / W.length);
     }
     if (W.length === 1) {
       const [w, l] = [W[0], L[0]];
@@ -195,6 +201,7 @@ export function posterData(model, A, { year, month, now = Infinity, tournaments 
     marathon: marathon && marathon.n >= 3 ? marathon : null,
     duel: duel && duel.n >= 2 ? duel : null,
   };
+  const lows = lowRecords(P, players, dayGain, singles, elo.ids);
   const allTime = [];
   if (b > a) {
     let prevGain = 0, prevUpset = 1;
@@ -226,6 +233,7 @@ export function posterData(model, A, { year, month, now = Infinity, tournaments 
     if (!edges.some(e => (e.a === top5[i] && e.b === top5[j]) || (e.a === top5[j] && e.b === top5[i]))) unmet = { a: top5[i], b: top5[j], ever: false };
   }
   const network = { nodes, edges, busiest: edges[0] || null, unmet };
+  const flow = eloFlow(flowRaw, elo.ids);
 
   // ── bump chart: Platz at the end of every day of the month ──
   const dayList = [];
@@ -267,9 +275,75 @@ export function posterData(model, A, { year, month, now = Infinity, tournaments 
   }
 
   return {
-    year, month, from, to, running: now < to, issue: issueNumber(year, month), numbers, players, stories, records, allTime,
-    network, bump, badges, hall, riddle: riddleFor(P, year, month), tournament: tour,
+    year, month, from, to, running: now < to, issue: issueNumber(year, month), numbers, players, stories, records, lows, allTime,
+    network, flow, bump, badges, hall, riddle: riddleFor(P, year, month), tournament: tour,
   };
+}
+
+/**
+ * „Pech und Pannen“ (Julius, 1 Dec 2026: the worst show up too, with names, playful): Rote Laterne (last Platz at the
+ * month's end, ≥ 3 ranked), längste Durststrecke (≥ 3 losses in a row), schwarzer Tag (most Elo lost in one day),
+ * größtes Minus (most Elo lost over the month), Angstgegner (≥ 3 singles losses against one person without a win)
+ * and meiste Niederlagen (≥ 3). Ties: the earlier id. Every entry is null when nothing qualifies.
+ */
+export function lowRecords(P, players, dayGain, singles, ids) {
+  const S = [...P.values()].sort((x, y) => x.id.localeCompare(y.id));
+  const ranked = players.filter(p => p.place != null);
+  const last = ranked.length >= 3 ? ranked.reduce((x, y) => (y.place > x.place ? y : x)) : null;
+  const dry = S.reduce((x, y) => (!x || y.maxLStreak > x.maxLStreak ? y : x), null);
+  let dark = null;
+  for (const [key, v] of dayGain) {
+    const [k, d] = key.split('|');
+    if (v < 0 && (!dark || v < dark.loss || (v === dark.loss && ids[+k].localeCompare(dark.id) < 0))) dark = { id: ids[+k], t: +d, loss: v };
+  }
+  const minus = players.filter(p => p.games && p.delta < -0.5).sort((x, y) => x.delta - y.delta || x.id.localeCompare(y.id))[0];
+  let nemesis = null;
+  for (const r of singles.values()) {
+    for (const [victim, winner, lost, won] of [[r.a, r.b, r.wb, r.wa], [r.b, r.a, r.wa, r.wb]]) {
+      if (won === 0 && lost >= 3 && (!nemesis || lost > nemesis.n)) nemesis = { id: victim, opp: winner, n: lost };
+    }
+  }
+  const most = S.reduce((x, y) => (!x || y.losses > x.losses ? y : x), null);
+  return {
+    lantern: last ? { id: last.id, place: last.place, rating: last.rating } : null,
+    dry: dry && dry.maxLStreak >= 3 ? { id: dry.id, n: dry.maxLStreak } : null,
+    darkDay: dark,
+    minus: minus ? { id: minus.id, delta: minus.delta, games: minus.games } : null,
+    nemesis,
+    losses: most && most.losses >= 3 ? { id: most.id, n: most.losses, games: most.games } : null,
+  };
+}
+
+/**
+ * The month's Elo flow („Wohin flossen die Elo-Punkte?“): per pair the net points that went from one to the other
+ * (a loser's d is shared by the winners), pairs with ≥ 1 point, largest first. `ring`: three players who each took
+ * points from the next (a → b → c → a, a „Ringtausch“ where Elo goes round in a circle), the one whose smallest
+ * transfer is largest.
+ */
+export function eloFlow(raw, ids) {
+  const net = new Map();
+  for (const [key, v] of raw) {
+    const [x, y] = key.split('|').map(Number);
+    const k = x < y ? `${x}|${y}` : `${y}|${x}`;
+    net.set(k, (net.get(k) || 0) + (x < y ? v : -v));
+  }
+  const edges = [];
+  for (const [key, v] of net) {
+    if (Math.abs(v) < 1) continue;
+    const [x, y] = key.split('|').map(Number);
+    edges.push(v > 0 ? { from: ids[x], to: ids[y], pts: v } : { from: ids[y], to: ids[x], pts: -v });
+  }
+  edges.sort((a, b) => b.pts - a.pts || a.from.localeCompare(b.from) || a.to.localeCompare(b.to));
+  const out = new Map();
+  for (const e of edges) { if (!out.has(e.from)) out.set(e.from, new Map()); out.get(e.from).set(e.to, e.pts); }
+  let ring = null, ringPts = 0;
+  for (const [a, A] of out) for (const [b, ab] of A) for (const [c, bc] of out.get(b) || []) {
+    const ca = out.get(c)?.get(a);
+    if (ca == null || a === c) continue;
+    const m = Math.min(ab, bc, ca);
+    if (m > ringPts) { ringPts = m; ring = [a, b, c]; }
+  }
+  return { edges, ring, ringPts };
 }
 
 /**

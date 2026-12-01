@@ -5,9 +5,9 @@ import { load } from '../js/core/loader.js';
 import { compute } from '../js/core/elo.js';
 import { computeAchievements } from '../js/core/achievements.js';
 import { demoRaw } from '../js/io/demo.js';
-import { posterData, placesAt, lastMonth, monthBounds, issueNumber, lineCandidates, personalLine, riddleFor, weekday } from '../js/core/poster.js';
+import { posterData, lowRecords, eloFlow, placesAt, lastMonth, monthBounds, issueNumber, lineCandidates, personalLine, riddleFor, weekday } from '../js/core/poster.js';
 import { serialFromParts } from '../js/core/normalize.js';
-import { storyText, lineText, recordTiles, numbersRow, riddleFacts } from '../js/views/poster-text.js';
+import { storyText, lineText, recordTiles, lowTiles, numbersRow, riddleFacts } from '../js/views/poster-text.js';
 
 const ds = load(demoRaw('Europe/Vienna'));
 const model = { dataset: ds, elo: compute(ds) };
@@ -76,7 +76,9 @@ test('stories, records, network, bump, badges, Ruhmeshalle', () => {
   assert.ok(P.bump.series.filter(s => s.slot != null).length <= 5);
   assert.ok(P.badges.every(b => b.t >= from && b.t < to));
   assert.ok(P.hall.every(m => m.from <= from));
-  assert.equal(P.tournament?.id, 'herbst');                         // finished in that month
+  // a tournament finished in that month (the demo is dated relative to today: Herbstturnier in the month before last)
+  const inMonth = ds.tournaments.filter(t => t.ok && t.status === 'beendet' && t.winner && t.date >= from && t.date < to);
+  assert.equal(P.tournament?.id ?? null, inMonth.sort((x, y) => y.date - x.date)[0]?.id ?? null);
 });
 
 test('personal lines: most notable first, never a losing streak, the cards differ', () => {
@@ -117,4 +119,41 @@ test('masthead from config: name and issue line with placeholders', async () => 
   assert.deepEqual(mastheadText({ poster_masthead: 'Top Spin', poster_issue: 'Ausgabe {monat}/{jahr}' }, D), { title: 'Top Spin', issue: 'Ausgabe 11/26' });
   assert.deepEqual(mastheadText({ poster_masthead: 'Top Spin - Ausgabe {monat}/{jahr}', poster_issue: '' }, D), { title: 'Top Spin - Ausgabe 11/26', issue: '' });
   assert.equal(mastheadText({ poster_masthead: 'X', poster_issue: 'Nr. {nr} · {monatsname} {jahr4}' }, { year: 2027, month: 1, issue: 3 }).issue, 'Nr. 3 · Jänner 2027');
+});
+
+test('Pech und Pannen: hand-made month', () => {
+  const st = (id, o) => ({ id, games: 0, wins: 0, losses: 0, maxLStreak: 0, ...o });
+  const P = new Map([['a', st('a', { games: 8, losses: 2 })], ['b', st('b', { games: 9, losses: 6, maxLStreak: 4 })], ['c', st('c', { games: 5, losses: 5, maxLStreak: 5 })]]);
+  const players = [{ id: 'a', place: 1, games: 8, delta: 30, rating: 1600 }, { id: 'b', place: 2, games: 9, delta: -12, rating: 1500 },
+    { id: 'c', place: 3, games: 5, delta: -40, rating: 1400 }, { id: 'd', place: null, games: 0, delta: 0, rating: 1450 }];
+  const dayGain = new Map([['1|100', -20], ['2|101', -35], ['0|100', 25]]);
+  const singles = new Map([['0|2', { a: 'a', b: 'c', n: 4, wa: 4, wb: 0 }], ['0|1', { a: 'a', b: 'b', n: 3, wa: 2, wb: 1 }]]);
+  const L = lowRecords(P, players, dayGain, singles, ['a', 'b', 'c']);
+  assert.deepEqual(L.lantern, { id: 'c', place: 3, rating: 1400 });
+  assert.deepEqual(L.dry, { id: 'c', n: 5 });
+  assert.deepEqual(L.darkDay, { id: 'c', t: 101, loss: -35 });
+  assert.equal(L.minus.id, 'c');
+  assert.deepEqual(L.nemesis, { id: 'c', opp: 'a', n: 4 });   // a against b is 2:1, no Angstgegner
+  assert.equal(L.losses.id, 'b');
+  // fewer than three ranked: no Rote Laterne; nothing bad happened: all null
+  const calm = lowRecords(new Map([['a', st('a', { games: 2, losses: 1, maxLStreak: 1 })]]), players.slice(0, 2).map(p => ({ ...p, delta: 1 })), new Map(), new Map(), ['a']);
+  assert.deepEqual(Object.values(calm), [null, null, null, null, null, null]);
+  const tiles = lowTiles(L, { names: new Map([['a', 'Anna'], ['b', 'Bernd'], ['c', 'Clara']]), monthName: 'Oktober' });
+  assert.equal(tiles.length, 6);
+  assert.ok(tiles.every(t => t.label && t.value && t.who));
+});
+
+test('Elo flow: net per pair and the Ringtausch', () => {
+  // raw: from|to → points. 0 gave 10 to 1 and got 4 back; 1 → 2 8; 2 → 0 6; 0 → 3 0.5 (below 1: dropped)
+  const raw = new Map([['0|1', 10], ['1|0', 4], ['1|2', 8], ['2|0', 6], ['0|3', 0.5]]);
+  const F = eloFlow(raw, ['a', 'b', 'c', 'd']);
+  assert.deepEqual(F.edges, [{ from: 'b', to: 'c', pts: 8 }, { from: 'a', to: 'b', pts: 6 }, { from: 'c', to: 'a', pts: 6 }]);
+  assert.equal(F.ringPts, 6);
+  assert.deepEqual(new Set(F.ring), new Set(['a', 'b', 'c']));
+  assert.equal(eloFlow(new Map([['0|1', 5]]), ['a', 'b']).ring, null);
+  // demo month: every net flow is positive and the winners' gains add up
+  assert.ok(P.flow.edges.every(e => e.pts >= 1 && e.from !== e.to));
+  const gained = new Map();
+  for (const e of P.flow.edges) { gained.set(e.to, (gained.get(e.to) || 0) + e.pts); gained.set(e.from, (gained.get(e.from) || 0) - e.pts); }
+  for (const p of P.players) if (p.games) assert.ok(Math.abs((gained.get(p.id) || 0) - p.delta) < P.flow.edges.length + 1, p.id);
 });

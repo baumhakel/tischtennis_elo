@@ -1,6 +1,6 @@
 // Aushang (Phase 19): the German sentences of the wall newspaper, from core/poster.js data. No DOM.
 //   storyText(story, ctxT) → { title, sub }   lineText(line, ctxT) → string   recordTiles(records, ctxT)
-//   allTimeText(r, ctxT)   riddleFacts(riddle) → [string]   numbersRow(numbers, ctxT) → [{ value, label }]
+//   lowTiles(lows, ctxT)   flowText(flow, ctxT)   allTimeText(r, ctxT)   riddleFacts(riddle) → [string]   numbersRow(numbers, ctxT) → [{ value, label }]
 //   ctxT = { names: Map id → name, monthName, cfg }
 import * as fmt from '../ui/format.js';
 import { badgeLabel } from './badge-defs.js';
@@ -68,6 +68,32 @@ export function recordTiles(R, c) {
   if (R.marathon) out.push({ label: 'Marathon', value: `${R.marathon.n} Spiele am Stück`, who: n(c, R.marathon.id), when: fmt.date(R.marathon.t) });
   if (R.duel) out.push({ label: 'Duell des Monats', value: `${R.duel.n} Mal`, who: `${n(c, R.duel.a)} ${R.duel.wa}:${R.duel.wb} ${n(c, R.duel.b)}`, when: '' });
   return out;
+}
+
+/** „Pech und Pannen“ tiles (playful, with names): label, value, who, a wink. */
+export function lowTiles(L, c) {
+  const out = [];
+  if (L.lantern) out.push({ label: 'Rote Laterne', value: `Platz ${L.lantern.place}`, who: n(c, L.lantern.id), when: 'Von hier aus geht’s nur nach oben.' });
+  if (L.dry) out.push({ label: 'Längste Durststrecke', value: `${L.dry.n} Niederlagen`, who: n(c, L.dry.id), when: 'am Stück. Der nächste Sieg schmeckt doppelt.' });
+  if (L.darkDay) out.push({ label: 'Rabenschwarzer Tag', value: fmt.signed(L.darkDay.loss), who: n(c, L.darkDay.id), when: `am ${fmt.date(L.darkDay.t)}. Abhaken!` });
+  if (L.minus) out.push({ label: 'Größtes Minus', value: fmt.signed(L.minus.delta), who: n(c, L.minus.id), when: `aus ${gamesDat(L.minus.games)}. Die Punkte sind nur verliehen.` });
+  if (L.nemesis) out.push({ label: 'Angstgegner', value: `0:${L.nemesis.n}`, who: `${n(c, L.nemesis.id)} gegen ${n(c, L.nemesis.opp)}`, when: `Revanche im ${nextMonth(c.monthName)}?` });
+  if (L.losses) out.push({ label: 'Meiste Niederlagen', value: `${fmt.int(L.losses.n)} von ${fmt.int(L.losses.games)}`, who: n(c, L.losses.id), when: 'Aber nie aufgegeben.' });
+  return out;
+}
+const MONTH_NAMES = ['Januar', 'Februar', 'März', 'April', 'Mai', 'Juni', 'Juli', 'August', 'September', 'Oktober', 'November', 'Dezember'];
+const nextMonth = m => MONTH_NAMES[(MONTH_NAMES.indexOf(m) + 1) % 12] || 'nächsten Monat';
+
+/** Captions of the Elo-flow graph: the biggest transfer and the Ringtausch. */
+export function flowText(F, c) {
+  const out = [];
+  const top = F.edges[0];
+  if (top) out.push(`${fmt.elo(top.pts)} Punkte von ${n(c, top.from)} zu ${n(c, top.to)}: der größte Transfer.`);
+  if (F.ring) {
+    const [a, b, x] = F.ring;
+    out.push(`Ringtausch: ${n(c, b)} holte Punkte von ${n(c, a)}, ${n(c, x)} von ${n(c, b)} und ${n(c, a)} wieder von ${n(c, x)}.`);
+  }
+  return out.join(' ');
 }
 
 export function numbersRow(N, c) {

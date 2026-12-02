@@ -2,8 +2,8 @@
 // io/demo.js are drawn here (colourful shapes and initials, a table-tennis table; no real faces); uploads and
 // deletions go to demoForms (io/demo.js), so they appear in the demo data on the next read. Browser only (canvas).
 import { initials } from '../core/photos.js';
-import { editAccess } from '../core/edit.js';
-import { nowSerial } from '../core/normalize.js';
+import { editAccess, checkSet, enteredAt } from '../core/edit.js';
+import { nowSerial, norm } from '../core/normalize.js';
 import { SHEET_TIMEZONE } from '../config.js';
 import { DEMO_EMAIL } from './demo.js';
 import { PhotoError } from './photos.js';
@@ -86,6 +86,11 @@ export function demoPhotoClient(demo, dataset) {
       if (!game) throw new PhotoError('not_found', 'Dieses Spiel gibt es nicht (mehr).');
       const a = editAccess(ds, game, DEMO_EMAIL, nowSerial(SHEET_TIMEZONE));
       if (!a.ok) throw new PhotoError('forbidden', 'Dieses Spiel kannst du nicht mehr ändern.');
+      const idOf = n => [...ds.players.values()].find(p => norm(p.name) === norm(n))?.id;
+      for (const c of changes) {
+        const why = c.action === 'set' ? checkSet(c, enteredAt(game), idOf) : null;
+        if (why) throw new PhotoError('bad_request', why);
+      }
       demo.addEdit(ref, changes);
     },
     async get(ids, size = 'thumb') {

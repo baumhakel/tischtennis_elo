@@ -63,7 +63,7 @@
  * @property {'error'|'warning'} level
  * @property {string} kind      missing_column | bad_config | missing_config | missing_cutoff | bad_timestamp |
  *                              unknown_name | invalid_game | duplicate_player | bad_correction |
- *                              unmatched_correction | ambiguous_correction | bad_move | duplicate_move | bad_replace | possible_duplicate | bad_alias |
+ *                              unmatched_correction | ambiguous_correction | bad_move | duplicate_move | bad_replace | bad_set | possible_duplicate | bad_alias |
  *                              legacy_after_cutoff
  * @property {string} message   German, for the UI
  * @property {string} [tab]

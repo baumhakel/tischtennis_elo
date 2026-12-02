@@ -1,6 +1,6 @@
 // Static app constants. No side effects: safe to import from core/ (browser, worker, Node).
 
-export const APP_VERSION = '2.0.0-dev.20';   // bump to invalidate the browser cache
+export const APP_VERSION = '2.0.0-dev.21';   // bump to invalidate the browser cache
 
 // >>> FILL IN: OAuth client ID (ends in .apps.googleusercontent.com)
 export const CLIENT_ID = '975581090195-pgfv9ptq40fkp728151hqpru116pg732.apps.googleusercontent.com';
@@ -43,15 +43,17 @@ export const COLUMNS = {
     wrong_player: ['wrong_player'], right_player: ['right_player'] },
   management_log: { timestamp: ['timestamp'], action: ['action'], player_id: ['player_id'], old_value: ['old_value'],
     new_value: ['new_value'], status: ['status'] },
-  app_corrections: { timestamp: ['timestamp'], game_ref: ['game_ref'], action: ['action'], wrong_player: ['wrong_player'],
-    right_player: ['right_player'], by: ['by'] },
+  // Since 2 Dec 2026 an app edit is one `set` row with the whole result (winners, losers, played_at). The columns
+  // wrong_player / right_player are only read for older rows (swap / replace written before).
+  app_corrections: { timestamp: ['timestamp'], game_ref: ['game_ref'], action: ['action'], winners: ['winners'],
+    losers: ['losers'], played_at: ['played_at'], wrong_player: ['wrong_player'], right_player: ['right_player'], by: ['by'] },
 };
 
 // Optional columns: missing ones are not an error.
 export const OPTIONAL_COLUMNS = {
   legacy: ['source_row'],
   corrections: ['note', 'played_at', 'wrong_player', 'right_player'],
-  app_corrections: ['wrong_player', 'right_player', 'by'],
+  app_corrections: ['winners', 'losers', 'played_at', 'wrong_player', 'right_player', 'by'],
   players: ['google_accounts'],
 };
 

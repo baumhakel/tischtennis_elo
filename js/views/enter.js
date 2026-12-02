@@ -1,4 +1,5 @@
-// Ergebnis eintragen (Phase 18a, #/eintragen): Einzel or Doppel, who won, who lost, the Siegchance and the
+// Ergebnis eintragen (Phase 18a, #/eintragen): who won, who lost (one or two each, since 2 Dec 2026 without an
+// Einzel / Doppel choice: the number of players decides), the Siegchance and the
 // Elo-Punkte as on Tisch, a confirmation, then the app sends the Ergebnis form itself (app/submit.js) and
 // says whether the game arrived. Phase 18d: „Rückgängig“ in the notice, later „Spiel bearbeiten“ on the game page.
 // The picks live in this module for the session (not in the URL).
@@ -9,11 +10,12 @@ import { modelFor } from '../app/modes.js';
 import { formReady } from '../app/forms.js';
 import { viewHead } from './common.js';
 import { outcome } from './table-logic.js';
-import { pick, resize, complete, resultSentence } from './enter-logic.js';
+import { pickHint, resultSentence } from './enter-logic.js';
+import { pickGroups } from './pick-ui.js';
 import { confirmResult } from './enter-confirm.js';
-import { avatar, withEnds } from '../ui/avatar.js';
+import { withEnds } from '../ui/avatar.js';
 
-const session = { kind: null, s: null, sending: false };
+const session = { s: null, sending: false };
 
 export default {
   id: 'eintragen',
@@ -32,47 +34,26 @@ function page(ctx, rerender) {
   const cfg = ctx.baseModel.dataset.config;
   const name = id => ctx.names.get(id) ?? ctx.baseModel.dataset.players.get(id)?.name ?? id;
   const head = viewHead('Ergebnis eintragen', null, { info: [
-    'Wähle die Sieger und die Verlierer. Die App trägt das Spiel ins Ergebnis-Formular ein, genau als hättest du es selbst ausgefüllt, und zeigt danach, ob es angekommen ist.',
+    'Wähle, wer gewonnen und wer verloren hat: je einen Spieler für ein Einzel, je zwei für ein Doppel. Ein zweiter Tipp nimmt einen Spieler wieder heraus. Die App trägt das Spiel ins Ergebnis-Formular ein, genau als hättest du es selbst ausgefüllt, und zeigt danach, ob es angekommen ist.',
     'Gleich nach dem Eintragen lässt sich das Spiel rückgängig machen. Später kann es jeder, der mitgespielt hat, auf der Seite des Spiels bearbeiten (eine Zeit lang nach dem Eintragen). Sonst bitte über „Problem melden“ melden.'] });
   if (!formReady(cfg, 'result')) {
     return [head, h('p', {}, 'Das Eintragen in der App ist noch nicht eingerichtet.'),
       cfg.form_result_url ? h('p', {}, h('a', { class: 'button-link', href: cfg.form_result_url, target: '_blank', rel: 'noopener', 'data-form': 'ergebnis' }, 'Zum Ergebnis-Formular')) : null];
   }
 
-  if (!session.kind) session.kind = ctx.mode === 'doppel' ? 'doppel' : 'einzel';
-  const size = session.kind === 'doppel' ? 2 : 1;
   const players = [...ctx.baseModel.dataset.players.values()].filter(p => p.active).sort((a, b) => a.name.localeCompare(b.name, 'de'));
   const activeIds = new Set(players.map(p => p.id));
   if (!session.s) session.s = { W: ctx.me.id && activeIds.has(ctx.me.id) ? [ctx.me.id] : [], L: [] };
   session.s = { W: session.s.W.filter(id => activeIds.has(id)), L: session.s.L.filter(id => activeIds.has(id)) };
   // „Ich“ first, then by name
   const order = ctx.me.id && activeIds.has(ctx.me.id) ? [ctx.me.id, ...players.map(p => p.id).filter(id => id !== ctx.me.id)] : players.map(p => p.id);
-  const set = fn => { fn(); rerender(); };
 
-  const kindSeg = h('div', { class: 'seg', role: 'radiogroup', 'aria-label': 'Spielart' },
-    [['einzel', 'Einzel'], ['doppel', 'Doppel']].map(([v, t]) => h('label', {},
-      h('input', { type: 'radio', name: 'enter-kind', value: v, checked: v === session.kind ? true : null,
-        onchange: () => set(() => { session.kind = v; session.s = resize(session.s, v === 'doppel' ? 2 : 1); }) }),
-      h('span', {}, t))));
-
-  const group = (side, label) => {
-    const mine = session.s[side], other = session.s[side === 'W' ? 'L' : 'W'];
-    return h('section', { class: 'pick-group' },
-      h('h3', {}, label, h('span', { class: 'muted small' }, ` · ${mine.length} von ${size}`)),
-      h('div', { class: 'pick-chips', role: 'group', 'aria-label': label }, order.map(id => h('button', {
-        type: 'button', class: 'chip pick' + (mine.includes(id) ? ' on' : '') + (other.includes(id) ? ' elsewhere' : ''),
-        'aria-pressed': String(mine.includes(id)),
-        onclick: () => set(() => { session.s = pick(session.s, side, id, size); }),
-      }, avatar(ctx, id, { size: 24 }), name(id), id === ctx.me.id ? h('span', { class: 'muted' }, ' (ich)') : null))));
-  };
-
-  const ready = complete(session.s, size);
+  const hint = pickHint(session.s);
+  const ready = !hint;
   return [
     head,
-    h('div', { class: 'toolbar' }, kindSeg),
-    group('W', 'Gewonnen'),
-    group('L', 'Verloren'),
-    ready ? previewBox(ctx, session.s.W, session.s.L, name) : h('p', { class: 'muted' }, size === 2 ? 'Wähle je zwei Spieler für Sieger und Verlierer.' : 'Wähle den Sieger und den Verlierer.'),
+    pickGroups(ctx, session.s, order, s => { session.s = s; rerender(); }, name),
+    ready ? previewBox(ctx, session.s.W, session.s.L, name) : h('p', { class: 'muted' }, hint),
     h('div', { class: 'menu-actions enter-actions' },
       h('button', { type: 'button', disabled: !ready || session.sending ? true : null, onclick: () => {
         confirmResult(ctx, session.s.W, session.s.L, name, async () => {

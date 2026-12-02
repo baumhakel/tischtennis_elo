@@ -5,7 +5,8 @@
 //   2. players + aliases → ID lookup by normalised name
 //   3. legacy + Spiele rows → one schema; Spiele rows before responses_valid_from dropped
 //   4. corrections (void / swap / move / replace) matched by game_ref; move sets the time to played_at, the ref
-//      stays; replace puts right_player in place of wrong_player
+//      stays; replace puts right_player in place of wrong_player. Then app_corrections (app edits): set = the whole
+//      result (winners, losers, played_at), the newest set row wins; void; older swap / replace rows as above
 //   5. names → IDs, shape check (1v1 or 2v2), no player twice in one game
 //   6. sort by time, legacy first on ties, then sheet row; assign g; hash
 // Bad data never throws: it becomes an Issue and the affected row is skipped.
@@ -383,7 +384,8 @@ function applyCorrections(grid, appGrid, rows, report, counts, idByName, tournam
   for (const e of entries) {
     const { tab, row, action } = e;
     const time = parseTime(e.rawRef);
-    const allowed = e.app ? ['void', 'swap', 'replace'] : ['void', 'swap', 'move', 'replace'];
+    // app rows: `set` (the whole result, since 2 Dec 2026) and void; swap and replace only from older app rows
+    const allowed = e.app ? ['set', 'void', 'swap', 'replace'] : ['void', 'swap', 'move', 'replace'];
     if (time == null || !allowed.includes(action)) {
       report('warning', 'bad_correction',
         `Tab ${tab}, Zeile ${row}: ` + (time == null
@@ -414,6 +416,10 @@ function applyCorrections(grid, appGrid, rows, report, counts, idByName, tournam
         { tab, row, ref });
       if (tourHits.length === hits.length) continue;
       hits.splice(0, hits.length, ...hits.filter(r => !r.tournamentResult));
+    }
+    if (action === 'set') {
+      setResult(hits, e, ref);
+      continue;
     }
     // Phase 18d: who changed the game in the app, and when (shown on the game page)
     if (e.app) for (const r of hits) if (!r.voided) (r.edits ||= []).push({ by: e.by, at: e.at, action, wrong: e.wrong, right: e.right });
@@ -462,6 +468,36 @@ function applyCorrections(grid, appGrid, rows, report, counts, idByName, tournam
     }
   }
 
+  // set (app edits since 2 Dec 2026): the row is the whole result. Winners and losers replace the game's players
+  // (so Einzel ↔ Doppel works), and played_at is its time: empty = the time of the entry, which also cancels an
+  // earlier move. The newest set row of a game wins; deleting it brings back the result before it.
+  function setResult(hits, e, ref) {
+    const { tab, row } = e;
+    const fail = text => report('warning', 'bad_set',
+      `Tab „${tab}“, Zeile ${row}: ${text}. Das Spiel ${ref} bleibt unverändert.`, { tab, row, ref });
+    if (!e.hasSet) return fail('Die Spalten „winners“ und „losers“ fehlen');
+    const { winners: w, losers: l } = e;
+    if (!((w.length === 1 && l.length === 1) || (w.length === 2 && l.length === 2))) {
+      return fail(`${w.length} Sieger gegen ${l.length} Verlierer ist weder Einzel noch Doppel`);
+    }
+    const unknown = [...w, ...l].find(n => !idByName.get(norm(n)));
+    if (unknown) return fail(`„${unknown}“ steht nicht im Tab „aliases“`);
+    const ids = [...w, ...l].map(n => idByName.get(norm(n)));
+    if (new Set(ids).size !== ids.length) return fail('Dieselbe Person steht zweimal im Spiel');
+    const playedAt = clean(e.playedAt) === '' ? '' : e.playedAt;
+    for (const r of hits) {
+      if (r.voided) continue;
+      const prev = moves.get(ref);
+      const fromT = prev ? roundOrNull(parseTime(prev.value)) ?? r.t : r.t;
+      const toT = playedAt === '' ? r.t : roundOrNull(parseTime(playedAt)) ?? r.t;
+      (r.edits ||= []).push({ by: e.by, at: e.at, action: 'set',
+        from: { w: [...r.w], l: [...r.l], t: fromT }, to: { w: [...w], l: [...l], t: toT } });
+      r.w = [...w]; r.l = [...l];
+    }
+    if (playedAt === '') moves.delete(ref);
+    else moves.set(ref, { row, tab, value: playedAt, hasCol: true, hits });
+  }
+
   // move: after all rows, so a void anywhere in the tab wins and the last move row counts
   for (const [ref, m] of moves) {
     const live = m.hits.filter(r => !r.voided);
@@ -504,6 +540,11 @@ function correctionEntries(grid, report) {
   }));
 }
 
+/** „Anna & Bernd“ → ['Anna', 'Bernd'] (the winners / losers of a set row, as Fotos.gs writes them). */
+export const sideNames = v => String(v == null ? '' : v).split('&').map(clean).filter(Boolean);
+
+const roundOrNull = x => (x == null ? null : roundSerial(x));
+
 /** Rows of `app_corrections` (Phase 18d, written by Fotos.gs after its checks) → entries, with who and when. */
 function appCorrectionEntries(grid, report) {
   if (!grid || !grid.length) return [];
@@ -517,7 +558,9 @@ function appCorrectionEntries(grid, report) {
   return t.rows.map(({ cells, row }) => ({
     tab, row, app: true, rawRef: cell(cells, t.col.game_ref),
     action: norm(cell(cells, t.col.action)), actionText: clean(cell(cells, t.col.action)),
-    playedAt: '', hasPlayedAt: false,
+    playedAt: cell(cells, t.col.played_at), hasPlayedAt: t.col.played_at >= 0,
+    winners: sideNames(cell(cells, t.col.winners)), losers: sideNames(cell(cells, t.col.losers)),
+    hasSet: t.col.winners >= 0 && t.col.losers >= 0,
     wrong: clean(cell(cells, t.col.wrong_player)), right: clean(cell(cells, t.col.right_player)),
     hasReplace: t.col.wrong_player >= 0 && t.col.right_player >= 0,
     by: norm(cell(cells, t.col.by)), at: parseTime(cell(cells, t.col.timestamp)),
@@ -563,7 +606,12 @@ function toGame(r, idByName, unknown, report) {
   if (r.sourceRow != null) game.sourceRow = r.sourceRow;
   if (r.corrected) game.corrected = true;
   if (r.moved) { game.moved = true; game.enteredT = r.entered; }
-  if (r.edits) game.edits = r.edits;
+  if (r.edits) {
+    const ids = names => names.map(n => idByName.get(norm(n)) ?? null);
+    game.edits = r.edits.map(e => (e.action !== 'set' ? e : { ...e,
+      from: { winners: ids(e.from.w), losers: ids(e.from.l), t: e.from.t },
+      to: { winners: ids(e.to.w), losers: ids(e.to.l), t: e.to.t } }));
+  }
   if (r.replaced) {
     game.replaced = r.replaced.map(x => ({ from: idByName.get(norm(x.from)) ?? null, fromName: x.from, to: idByName.get(norm(x.to)) }));
   }

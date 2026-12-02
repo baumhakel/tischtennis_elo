@@ -14,6 +14,23 @@ export function pick(s, side, id, size) {
   return { ...s, [other]: s[other].filter(x => x !== id), [side]: mine.slice(Math.max(0, mine.length - size)) };
 }
 
+/** At most this many players per side (Ergebnis eintragen and Spiel bearbeiten pick 1 or 2, since 2 Dec 2026). */
+export const MAX_SIDE = 2;
+
+/**
+ * What is still missing before a result can be entered, or null when it is complete (1:1 or 2:2).
+ * „Wähle, wer gewonnen hat.“ / „Bei den Verlierern fehlt noch jemand.“
+ */
+export function pickHint(s) {
+  const w = s.W.length, l = s.L.length;
+  if (!w && !l) return 'Wähle, wer gewonnen und wer verloren hat. Für ein Doppel je zwei.';
+  if (!w) return 'Wähle, wer gewonnen hat.';
+  if (!l) return 'Wähle, wer verloren hat.';
+  if (w < l) return 'Bei den Siegern fehlt noch jemand.';
+  if (l < w) return 'Bei den Verlierern fehlt noch jemand.';
+  return null;
+}
+
 /** Switching Einzel ↔ Doppel keeps the first picks that still fit. */
 export const resize = (s, size) => ({ W: s.W.slice(0, size), L: s.L.slice(0, size) });
 
@@ -59,4 +76,25 @@ export function mergeText(fromName, intoName, { games, both }) {
   const main = games ? `${fromName} verschwindet, ${n} für ${intoName}.` : `${fromName} verschwindet, ${intoName} bleibt.`;
   const bad = both ? ` ${both === 1 ? 'Ein Spiel, in dem beide stehen, wird' : `${fmt.int(both)} Spiele, in denen beide stehen, werden`} ungültig.` : '';
   return main + bad;
+}
+
+/**
+ * An edit in words (core/edit.js editDiff): „Sieger und Verlierer getauscht“, „Clara statt Bernd“, „Doppel statt
+ * Einzel“, „Teams neu eingeteilt“, „gespielt 13:50 statt 14:05 Uhr“ (with the dates when the day differs).
+ */
+export function editText(d, before, after, name) {
+  if (d.same) return 'Nichts geändert';
+  const parts = [];
+  if (d.players === 'kind') parts.push(d.kind === 'doppel' ? 'Doppel statt Einzel' : 'Einzel statt Doppel');
+  else if (d.players === 'mixed') parts.push('Teams neu eingeteilt');
+  else {
+    for (const [o, n] of d.replaced) parts.push(`${name(n)} statt ${name(o)}`);
+    if (d.swapped) parts.push('Sieger und Verlierer getauscht');
+  }
+  if (d.time) {
+    const sameDay = Math.floor(before.t) === Math.floor(after.t);
+    const at = t => (sameDay ? fmt.time(t) : `${fmt.date(t)}, ${fmt.time(t)}`);
+    parts.push(`gespielt ${at(after.t)} statt ${at(before.t)} Uhr`);
+  }
+  return parts.join(' · ');
 }

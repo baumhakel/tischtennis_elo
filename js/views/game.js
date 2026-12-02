@@ -11,7 +11,8 @@ import { shareButton } from '../ui/share.js';
 import { gameSpec } from './share-cards.js';
 import { formReady } from '../app/forms.js';
 import { photoStrip, openUpload } from './photo-ui.js';
-import { editGroups, editorName, changeText } from '../core/edit.js';
+import { editGroups, editorName, changeText, editDiff } from '../core/edit.js';
+import { editText } from './enter-logic.js';
 import { norm } from '../core/normalize.js';
 
 export default {
@@ -108,10 +109,18 @@ function page(ctx) {
       x.moved ? [h('dt', {}, 'Nachgetragen'), h('dd', {}, enteredText(x))] : null,
       handReplaced(x).length ? [h('dt', {}, 'Spieler korrigiert'), h('dd', {}, handReplaced(x).map(r => `${name(r.to)} statt ${r.from ? name(r.from) : r.fromName}`).join(', '))] : null,
       x.edits ? [h('dt', {}, 'Bearbeitet'), h('dd', {}, editGroups(x.edits).map((e, i) => [i ? h('br') : null,
-        `${editorName(dataset, e.by, name)}${e.at != null ? `, ${fmt.date(e.at)}, ${fmt.time(e.at)} Uhr` : ''}: ${changeText(e.changes)}`]))] : null,
+        `${editorName(dataset, e.by, name)}${e.at != null ? `, ${fmt.date(e.at)}, ${fmt.time(e.at)} Uhr` : ''}: ${groupText(e, name)}`]))] : null,
       h('dt', {}, 'Zeitstempel'), h('dd', {}, h('code', {}, x.ref)),
       dup > 1 ? [h('dt', {}, 'Hinweis'), h('dd', {}, `${dup} Spiele haben diesen Zeitstempel, hier steht das erste.`)] : null),
   ];
+}
+
+/** One app edit in words: a set row (since 2 Dec 2026) by comparing before and after, older rows by their actions. */
+function groupText(e, name) {
+  const c = e.changes[0];
+  if (c.action !== 'set') return changeText(e.changes);
+  const who = id => (id ? name(id) : '?');
+  return editText(editDiff(c.from, c.to), c.from, c.to, who);
 }
 
 /** Phase 18d: app edits are listed under „Bearbeitet“, so the plain correction lines leave them out. */

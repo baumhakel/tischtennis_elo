@@ -87,9 +87,12 @@ export function demoRaw(timeZone, size = 'klein') {
     const r = lastSpiele.at(-back);
     if (r) foto('spiel', ref(r[0]), i % 2 ? 900 : 1200, i % 2 ? 1200 : 900, caption, r[0] + 0.002);
   });
-  // Phase 18d: one game changed in the app (winner and loser exchanged by a player of the game, as Fotos.gs writes it)
+  // Phase 18d: one game changed in the app (winner and loser exchanged by a player of the game, as Fotos.gs writes
+  // it since 2 Dec 2026: one set row with the whole result)
   const edited = spiele.at(-20);
-  const app_corrections = [APP_CORRECTIONS_HEADER, [edited[0] + 0.01, ref(edited[0]), 'swap', '', '', DEMO_EMAIL]];
+  const side = names => names.filter(Boolean).join(' & ');
+  const app_corrections = [APP_CORRECTIONS_HEADER, appRow(edited[0] + 0.01, ref(edited[0]),
+    { action: 'set', winners: side([edited[3], edited[4]]), losers: side([edited[1], edited[2]]), played_at: '' })];
   const raw = { config, legacy, spiele, players, aliases, corrections, management_log, fotos, app_corrections };
   demoTournaments(raw, { now, rnd, skill: name => skill[NAMES.indexOf(name)] ?? 150, names: NAMES, live: size === 'turnier', foto });
   return raw;
@@ -100,7 +103,14 @@ export function demoRaw(timeZone, size = 'klein') {
 // (singles, groups, a third played) and „adventdoppel“ today (doubles teams, Swiss system, a few rounds played) at
 // the same time, and „weihnachten“ in a few weeks, announced, with a pot draw (to try the draw and „Turnier
 // starten“). Results are played out with the real core (load), so the match numbers are the ones the app shows.
-export const APP_CORRECTIONS_HEADER = ['timestamp', 'game_ref', 'action', 'wrong_player', 'right_player', 'by'];
+// The tab as setupFotos leaves it on a sheet that had the Phase 18d columns: the new ones appended at the end.
+export const APP_CORRECTIONS_HEADER = ['timestamp', 'game_ref', 'action', 'wrong_player', 'right_player', 'by', 'winners', 'losers', 'played_at'];
+
+/** One row of app_corrections, as Fotos.gs writes it. */
+export function appRow(t, gameRef, c, by = DEMO_EMAIL) {
+  const names = v => (Array.isArray(v) ? v.join(' & ') : v || '');
+  return [t, gameRef, c.action, c.wrong || '', c.right || '', by, names(c.winners), names(c.losers), c.played_at || ''];
+}
 
 export const TOURNAMENT_HEADER = ['id', 'name', 'datum', 'status', 'art', 'gruppen', 'gruppengroessen', 'weiter_pro_gruppe', 'saetze', 'punkte_pro_satz',
   'spiel_um_platz_3', 'tische', 'setzstichtag', 'los', 'siegerfoto', 'modus', 'auslosung', 'setzwertung', 'swiss_siege', 'swiss_niederlagen',
@@ -233,7 +243,7 @@ export function demoForms(timeZone) {
           if (row) row[14] = op.answers.id;
         } else if (op.form === 'edit') {
           raw.app_corrections ||= [APP_CORRECTIONS_HEADER];
-          for (const c of op.answers.changes) raw.app_corrections.push([op.t, op.answers.ref, c.action, c.wrong || '', c.right || '', DEMO_EMAIL]);
+          for (const c of op.answers.changes) raw.app_corrections.push(appRow(op.t, op.answers.ref, c));
         } else if (op.form === 'photo-delete') {
           const row = raw.fotos.find(r => r[0] === op.answers.id);
           if (row) { row[10] = op.t; row[11] = DEMO_EMAIL; }

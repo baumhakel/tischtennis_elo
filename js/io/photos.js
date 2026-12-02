@@ -4,7 +4,7 @@
 //   photoClient({ url: () => string, token: () => string|null, fetchImpl? })
 //     → { upload({ kind, ref, image: Blob, thumb: Blob, width, height, caption }) → id,
 //         get(ids, 'thumb'|'full') → Map id → Blob, remove(id), setWinner(id, tournament),
-//         edit(ref, changes) }   Phase 18d: a game edit, written to the tab app_corrections after the script's checks
+//         edit(ref, changes) }   Phase 18d: a game edit (one set or void row), written to app_corrections after the script's checks
 //   Errors: PhotoError with kind 'offline' | 'auth' | 'forbidden' | 'limit' | 'too_large' | 'not_found' | 'setup' | 'error'
 //   and a German message.
 

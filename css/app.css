@@ -787,6 +787,14 @@ a.button-link { min-height: 44px; box-sizing: border-box; }
 .log-list { list-style: none; margin: 0; padding: 0; }
 .log-list li { padding: 6px 0; border-top: 1px solid var(--line); }
 @media (prefers-color-scheme: dark) { .chip.pick.on { border-color: var(--up); } }
+/* Spiel bearbeiten (2 Dec 2026): the played time, day and time in two separate fields */
+.edit-time { margin: var(--s4) 0 var(--s2); }
+.edit-time h3 { margin-bottom: var(--s2); }
+.edit-time-row { display: flex; align-items: center; justify-content: space-between; gap: var(--s3); flex-wrap: wrap; }
+.edit-time-fields { display: grid; grid-template-columns: 3fr 2fr; gap: var(--s3); }
+.edit-time-fields .form-field { margin: 0; }
+.edit-time-fields input[type="time"] { min-height: 44px; }
+.edit-time .muted.small { margin: var(--s2) 0 0; }
 
 /* ───────── Phase 18b: photos and faces ───────── */
 .visually-hidden { position: absolute !important; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }

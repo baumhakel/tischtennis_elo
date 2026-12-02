@@ -119,13 +119,13 @@ const actions = {
   removePhoto: id => photos.remove(id),
   /** Phase 18d: may the signed-in account change this game now? → core/edit.js editAccess */
   editAccess: game => access(game),
-  /** Phase 18d: changes = [{ action, wrong, right }] → 'ok' | 'refused' | 'offline' | 'unavailable' */
+  /** Phase 18d: changes = [{ action: 'set', winners, losers, played_at }] or [{ action: 'void' }] → 'ok' | 'refused' | 'offline' | 'unavailable' */
   editGame: (ref, changes, done) => edit.send(ref, changes, { done }),
   /** Phase 18d: „Rückgängig“ in the notice after a result arrived: deletes that game. */
   async undo(ref) {
     const g = store.get().data.model?.dataset.games.find(x => x.ref === ref);
     if (!g) return 'unavailable';
-    const r = await edit.send(ref, [{ action: 'void', wrong: '', right: '' }],
+    const r = await edit.send(ref, [{ action: 'void' }],
       { done: 'Rückgängig gemacht, das Spiel ist gelöscht.', checking: 'Wird rückgängig gemacht …' });
     if (r === 'ok') submit.forget(g.winners, g.losers);
     return r;

@@ -13,6 +13,7 @@ const ALL_NAMES = ['Anna', 'Bernd', 'Clara', 'David', 'Elif', 'Felix', 'Greta', 
  * size 'klein' (default): 12 players, ~370 games over 16 weeks.
  * size 'gross': 15 players, ~2000 games over two years (the real league's size, for performance checks).
  * size 'turnier': like 'klein', plus a tournament going on today (about a third played), for trying Phase 18.
+ * size 'feier': like 'klein', plus two tournaments finished yesterday (8 players in 2 groups; 4 doubles teams in 1).
  * Every size has a finished tournament a month ago (Phase 18).
  */
 export function demoRaw(timeZone, size = 'klein') {
@@ -94,7 +95,7 @@ export function demoRaw(timeZone, size = 'klein') {
   const app_corrections = [APP_CORRECTIONS_HEADER, appRow(edited[0] + 0.01, ref(edited[0]),
     { action: 'set', winners: side([edited[3], edited[4]]), losers: side([edited[1], edited[2]]), played_at: '' })];
   const raw = { config, legacy, spiele, players, aliases, corrections, management_log, fotos, app_corrections };
-  demoTournaments(raw, { now, rnd, skill: name => skill[NAMES.indexOf(name)] ?? 150, names: NAMES, live: size === 'turnier', foto });
+  demoTournaments(raw, { now, rnd, skill: name => skill[NAMES.indexOf(name)] ?? 150, names: NAMES, live: size === 'turnier', party: size === 'feier', foto });
   return raw;
 }
 
@@ -115,7 +116,7 @@ export function appRow(t, gameRef, c, by = DEMO_EMAIL) {
 export const TOURNAMENT_HEADER = ['id', 'name', 'datum', 'status', 'art', 'gruppen', 'gruppengroessen', 'weiter_pro_gruppe', 'saetze', 'punkte_pro_satz',
   'spiel_um_platz_3', 'tische', 'setzstichtag', 'los', 'siegerfoto', 'modus', 'auslosung', 'setzwertung', 'swiss_siege', 'swiss_niederlagen',
   'swiss_runde1', 'ko_teilnehmer', 'gestartet'];
-function demoTournaments(raw, { now, rnd, skill, names, live, foto }) {
+function demoTournaments(raw, { now, rnd, skill, names, live, party, foto }) {
   const guests = { Paul: 120, Sophie: 260, Max: 200, Lea: 180 };
   const strength = n => String(n).split(' / ').reduce((s, x) => s + (guests[x] ?? skill(x)), 0) / String(n).split(' / ').length;
   raw.turniere = [TOURNAMENT_HEADER.slice()];
@@ -123,7 +124,7 @@ function demoTournaments(raw, { now, rnd, skill, names, live, foto }) {
   raw.turnier_ergebnisse = [['Zeitstempel', 'Turnier', 'Spiel-Nr.', 'Begegnung', 'Satz 1', 'Satz 2', 'Satz 3', 'Satz 4', 'Satz 5', 'Satz 6', 'Satz 7']];
   let day = now - 30;
   while (((day - 2) % 7 + 7) % 7 > 4) day--;                          // a weekday
-  const groupsRow = (T, saetze) => [T.id, T.name, T.day, T.status, T.art || 'einzel', T.groups || 1, '', '2', saetze, 11, 'ja', 2, T.seedAt ?? T.day, 1, '',
+  const groupsRow = (T, saetze) => [T.id, T.name, T.day, T.status, T.art || 'einzel', T.groups || 1, '', '2', saetze, 11, T.third || 'ja', 2, T.seedAt ?? T.day, 1, '',
     T.mode || 'gruppen', T.draw || 'schlange', '', 3, 3, T.r1 || '', T.ko || '', ''];
   const plan = [{ id: 'herbst', name: 'Herbstturnier', day, status: 'beendet', groups: 3, players: [...names.slice(0, 9), 'Paul', 'Sophie'], share: 1,
     saetze: 'Gruppe 3, Halbfinale 5, Spiel um Platz 3 5, Finale 5' }];
@@ -136,6 +137,12 @@ function demoTournaments(raw, { now, rnd, skill, names, live, foto }) {
       saetze: 'Schweizer 1, Entscheidung 3, Halbfinale 3, Spiel um Platz 3 3, Finale 3' });
     plan.push({ id: 'weihnachten', name: 'Weihnachtsturnier', day: now + 25, seedAt: now + 25, status: 'angekündigt', groups: 3, draw: 'toepfe',
       players: [...names.slice(0, 12), 'Max'], share: 0, saetze: 'Gruppe 3, Viertelfinale 5, Halbfinale 5, Spiel um Platz 3 5, Finale 7' });
+  }
+  if (party) {   // the real shape of 21 Dec 2026: both finished on one day (Erinnerung 2)
+    plan.push({ id: 'feier', name: 'Weihnachtsturnier', day: now - 1, status: 'beendet', groups: 2, players: names.slice(0, 8), share: 1, shots: 4,
+      saetze: 'Gruppe 3, Halbfinale 5, Spiel um Platz 3 3, Finale 5' });
+    plan.push({ id: 'feierdoppel', name: 'Weihnachtsdoppel', day: now - 1, status: 'beendet', art: 'doppel', third: 'nein', shots: 2, noWinnerPhoto: true,
+      teams: [['Anna', 'Lukas'], ['Bernd', 'Kira'], ['Clara', 'Jonas'], ['David', 'Ida']].filter(t => t.every(n => names.includes(n))), share: 1, saetze: 'Gruppe 3, Finale 5' });
   }
   for (const T of plan) {
     raw.turniere.push(groupsRow(T, T.saetze));
@@ -162,7 +169,8 @@ function demoTournaments(raw, { now, rnd, skill, names, live, foto }) {
     } else {
       foto('turnier', T.id, 1200, 900, 'Alle zusammen', T.day + 0.74);
       const winnerShot = foto('turnier', T.id, 900, 1200, 'Der Sieger mit Pokal', T.day + 0.75);
-      raw.turniere.find(r => r[0] === T.id)[14] = winnerShot;
+      if (!T.noWinnerPhoto) raw.turniere.find(r => r[0] === T.id)[14] = winnerShot;
+      for (let i = 0; i < (T.shots || 0); i++) foto('turnier', T.id, i % 2 ? 900 : 1200, i % 2 ? 1200 : 900, ['Anfeuern!', 'Glühweinpause', 'Volle Konzentration', 'Die Halle bebt'][i], T.day + 0.76 + i / 100);
       const fin = state.matches.find(m => m.label === 'Finale');
       if (fin?.result) foto('turnier_spiel', `${T.id}#${fin.nr}`, 900, 1200, 'Der Matchball im Finale', fin.result.t + 0.001);
     }

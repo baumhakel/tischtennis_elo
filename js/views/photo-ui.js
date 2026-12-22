@@ -118,9 +118,9 @@ export function uploadButton(ctx, o) {
 
 /**
  * The upload sheet. square = a profile picture (crop to a square, front camera), else a game photo (caption,
- * rotate, rear camera).
+ * rotate, rear camera). done(id): called once the photo is uploaded.
  */
-export function openUpload(ctx, { kind, ref, square = false, title = null }) {
+export function openUpload(ctx, { kind, ref, square = false, title = null, done = null }) {
   const cfg = ctx.baseModel.dataset.config;
   let img = null;
   const sheet = openSheet(pickStep());
@@ -225,17 +225,39 @@ export function openUpload(ctx, { kind, ref, square = false, title = null }) {
         maxEdge: cfg.photos_max_edge, thumbEdge: cfg.photos_thumb_edge, quality: cfg.photos_jpeg_quality,
         crop: square ? state : null, rotate: square ? 0 : state.rotate,
       });
-      await ctx.actions.uploadPhoto({ kind, ref, ...prepared, caption: square ? '' : caption.trim().slice(0, CAPTION_MAX) });
+      const id = await ctx.actions.uploadPhoto({ kind, ref, ...prepared, caption: square ? '' : caption.trim().slice(0, CAPTION_MAX) });
       img.close();
       sheet.close();
       document.dispatchEvent(new CustomEvent('tt-usage', { detail: square ? 'foto-profilbild' : 'foto-hochladen' }));
       ctx.actions.notify(square ? 'Profilbild gespeichert.' : 'Foto hochgeladen.');
+      done?.(id);
     } catch (err) {
       btn.disabled = false; btn.textContent = 'Hochladen';
       error.textContent = err?.message || 'Hochladen hat nicht geklappt.';
       error.hidden = false;
     }
   }
+}
+
+/** Siegerfoto (22 Dec 2026): management takes one of the tournament's photos or uploads a new one, in one step. */
+export function chooseWinnerPhoto(ctx, T) {
+  const photos = ctx.photos.list('turnier', T.id);
+  const set = async id => {
+    try { await ctx.actions.setWinnerPhoto(id, T.id); ctx.actions.notify('Siegerfoto gesetzt.'); }
+    catch (e) { ctx.actions.notify(e?.message || 'Das hat nicht geklappt.'); }
+  };
+  const upload = () => openUpload(ctx, { kind: 'turnier', ref: T.id, title: 'Siegerfoto', done: set });
+  if (!photos.length) { upload(); return; }
+  const sheet = openSheet({
+    title: 'Siegerfoto',
+    body: [h('p', { class: 'muted small' }, 'Es steht auf der Turnierseite über dem Podest und groß auf der Erinnerung. Ein Foto antippen oder ein neues hochladen.'),
+      h('div', { class: 'thumbs grid' }, photos.map(p => {
+        const b = thumbButton(ctx, p, () => { sheet.close(); if (p.id !== T.winnerPhoto) set(p.id); }, 110);
+        b.setAttribute('aria-label', `Als Siegerfoto: ${p.caption || photoTitle(ctx, p)}`);
+        return b;
+      }))],
+    actions: [{ label: 'Neues Foto hochladen', primary: true, onclick: upload }, { label: 'Abbrechen' }],
+  });
 }
 
 /** A list of photos as a grid of previews (Fotos page). */

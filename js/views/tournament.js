@@ -15,7 +15,7 @@ import { shareButton } from '../ui/share.js';
 import { tournamentSpec } from './share-cards.js';
 import { sideLabel, sideName, matchList, groupTableView, bracketView, swissView, swissTable, potReveal, potSummary, plural,
   STATUS_TEXT, MODE_TEXT, qrDetails } from './tournament-ui.js';
-import { photoStrip, thumbButton, showPhotos } from './photo-ui.js';
+import { photoStrip, thumbButton, showPhotos, chooseWinnerPhoto } from './photo-ui.js';
 import { demoResult } from './tournament-match.js';
 
 export { STATUS_TEXT };
@@ -154,6 +154,7 @@ function podium(ctx, T) {
   return h('section', { class: 'tt-podium' },
     h('h3', {}, T.done ? `${sideName(ctx, p(T.winner))} ${T.art === 'doppel' ? 'gewinnen' : 'gewinnt'}` : 'Sieger'),
     shot ? h('div', { class: 'tt-winner-photo' }, thumbButton(ctx, shot, () => showPhotos(ctx, photos, photos.indexOf(shot)), 220)) : null,
+    ctx.photos?.canSetWinner ? h('div', { class: 'menu-actions' }, h('button', { type: 'button', class: 'secondary small', onclick: () => chooseWinnerPhoto(ctx, T) }, shot ? 'Siegerfoto ändern' : 'Siegerfoto hinzufügen')) : null,
     h('ol', { class: 'tt-places' }, line(1, T.winner), line(2, T.second), T.third.map(k => line(3, k))));
 }
 

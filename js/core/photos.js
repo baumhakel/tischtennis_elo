@@ -52,17 +52,19 @@ export function parsePhotos(grid, players) {
 export const photosFor = (dataset, kind, ref) => dataset.photos?.byRef.get(refKey(kind, ref)) || [];
 export const avatarOf = (dataset, id) => dataset.photos?.avatar.get(id) || null;
 
+const isManagement = (cfg, e) => Array.isArray(cfg?.management_accounts) && cfg.management_accounts.some(x => norm(x) === e);
+
 /** The uploader and the management accounts may delete (decided 24 Nov 2026). */
 export function canDelete(photo, email, cfg) {
   const e = norm(email);
   if (!e || !photo) return false;
-  return photo.by === e || (Array.isArray(cfg?.management_accounts) && cfg.management_accounts.some(x => norm(x) === e));
+  return photo.by === e || isManagement(cfg, e);
 }
 
-/** Only the player themselves sets a profile picture: the signed-in account must be one of the player's accounts. */
+/** The player themselves (one of the player's accounts) or the management (23 Dec 2026) sets a profile picture. */
 export function canSetAvatar(dataset, playerId, email) {
-  const p = dataset.players.get(playerId);
-  return !!p && !!email && (p.accounts || []).includes(norm(email));
+  const p = dataset.players.get(playerId), e = norm(email);
+  return !!p && !!e && ((p.accounts || []).includes(e) || isManagement(dataset.config, e));
 }
 
 /** The player whose account uploaded it, for „Foto: Clara“ (never the e-mail address). */

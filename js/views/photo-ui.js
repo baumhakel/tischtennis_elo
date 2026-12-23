@@ -117,7 +117,7 @@ export function uploadButton(ctx, o) {
 }
 
 /**
- * The upload sheet. square = a profile picture (crop to a square, front camera), else a game photo (caption,
+ * The upload sheet. square = a profile picture (crop to a square; front camera for one's own, rear camera when the management photographs somebody), else a game photo (caption,
  * rotate, rear camera). done(id): called once the photo is uploaded.
  */
 export function openUpload(ctx, { kind, ref, square = false, title = null, done = null }) {
@@ -139,7 +139,7 @@ export function openUpload(ctx, { kind, ref, square = false, title = null, done 
       body: [
         error ? h('p', { class: 'error' }, error) : null,
         h('div', { class: 'pick-source' },
-          h('label', { class: 'btn primary file-btn' }, 'Foto aufnehmen', input(square ? 'user' : 'environment')),
+          h('label', { class: 'btn primary file-btn' }, 'Foto aufnehmen', input(square && ref === ctx.me?.id ? 'user' : 'environment')),
           h('label', { class: 'btn file-btn' }, 'Aus Fotos wählen', input(null))),
         h('p', { class: 'muted small' }, 'Nur Fotos von Leuten, die einverstanden sind. Wer drauf ist, kann jederzeit um Löschung bitten. Sehen können die Fotos alle, die auch die Spiele sehen.'),
       ],

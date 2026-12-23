@@ -20,7 +20,7 @@ function page(ctx) {
   const id = ds.players.has(ctx.params.spieler) ? ctx.params.spieler : null;
   const name = id ? ctx.names.get(id) ?? ds.players.get(id).name : null;
   const head = viewHead(id ? `Fotos mit ${name}` : 'Fotos', null, { back: !!id, info: [
-    'Fotos von Spielen und Profilbilder. Sehen können sie alle, die auch die Spiele sehen. Hinzufügen: auf der Seite eines Spiels „Foto hinzufügen“, das eigene Profilbild im eigenen Profil.',
+    'Fotos von Spielen und Profilbilder. Sehen können sie alle, die auch die Spiele sehen. Hinzufügen: auf der Seite eines Spiels „Foto hinzufügen“, das eigene Profilbild im eigenen Profil (die Verwaltung kann es für alle setzen).',
     'Löschen kann, wer ein Foto hochgeladen hat (im Foto auf „Löschen“). Wer auf einem Foto ist und es nicht dort haben möchte, meldet das bitte über „Problem melden“.'] });
   if (!ctx.photos?.on) return [head, h('p', { class: 'empty' }, 'Fotos sind noch nicht eingerichtet.')];
 

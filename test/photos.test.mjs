@@ -41,8 +41,14 @@ test('who may delete and who may set a profile picture', () => {
   assert.equal(canDelete(p, null, {}), false);
   const ds = { players };
   assert.equal(canSetAvatar(ds, 'p1', 'Anna@X.at'), true);
-  assert.equal(canSetAvatar(ds, 'p1', 'bernd@x.at'), false);         // only for yourself (decided 24 Nov)
+  assert.equal(canSetAvatar(ds, 'p1', 'bernd@x.at'), false);         // not the management: only for yourself
   assert.equal(canSetAvatar(ds, 'p2', 'bernd@x.at'), false);         // no account mapped: nobody
+  const managed = { players, config: { management_accounts: ['Chef@x.at'] } };   // the management: everybody's (23 Dec)
+  assert.equal(canSetAvatar(managed, 'p1', 'chef@X.at'), true);
+  assert.equal(canSetAvatar(managed, 'p2', 'chef@x.at'), true);
+  assert.equal(canSetAvatar(managed, 'p9', 'chef@x.at'), false);     // no such player
+  assert.equal(canSetAvatar(managed, 'p2', 'anna@x.at'), false);
+  assert.equal(canSetAvatar(managed, 'p1', null), false);
   assert.equal(uploaderName(ds, 'anna@x.at'), 'Anna');
   assert.equal(uploaderName(ds, 'nobody@x.at'), null);
 });

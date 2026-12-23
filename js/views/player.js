@@ -16,7 +16,7 @@ import { earnedCount, totalLevels } from './badge-defs.js';
 import { avatar } from '../ui/avatar.js';
 import { uploadButton } from './photo-ui.js';
 
-/** Phase 18b: the profile picture (tap → the player's photos), „Profilbild ändern“ for the player themselves. */
+/** Phase 18b: the profile picture (tap → the player's photos), „Profilbild ändern“ for the player and the management. */
 function faceBlock(ctx, id) {
   const ph = ctx.photos;
   if (!ph?.on) return null;
@@ -31,7 +31,7 @@ function faceBlock(ctx, id) {
     h('div', { class: 'profile-face-actions' },
       n ? h('a', { class: 'tap more-link', ...linkTo(ctx, 'fotos', { spieler: id }) }, `${n} ${n === 1 ? 'Foto' : 'Fotos'}`) : null,
       own ? uploadButton(ctx, { kind: 'spieler', ref: id, square: true, label: has ? 'Profilbild ändern' : 'Profilbild hinzufügen' }) : null,
-      deviceOnly && ph.canUpload ? h('p', { class: 'muted small' }, 'Ein Profilbild kann nur setzen, wessen Google-Konto im Tab „players“ eingetragen ist. Bitte die Verwaltung bitten, es einzutragen.') : null));
+      deviceOnly && ph.canUpload ? h('p', { class: 'muted small' }, 'Dein Profilbild kannst du selbst setzen, sobald dein Google-Konto im Tab „players“ eingetragen ist. Bitte die Verwaltung bitten, es einzutragen.') : null));
 }
 
 export default {
